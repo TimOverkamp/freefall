@@ -8,13 +8,15 @@ Running speech-to-text on CPU keeps your full GPU VRAM available for the vision-
 
 ### 1. Speech-to-Text (`sherpa-onnx`, CPU)
 
-1. Download a pre-exported streaming model archive from [`k2-fsa/sherpa-onnx`](https://github.com/k2-fsa/sherpa-onnx) releases (for example **`sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8`** for multilingual streaming including German and English, or **`sherpa-onnx-qwen3-asr-0.6B-int8`** for offline utterance decoding).
+1. Download a pre-exported **streaming transducer** model archive from [`k2-fsa/sherpa-onnx`](https://github.com/k2-fsa/sherpa-onnx) releases (for example **`sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8`** for multilingual streaming including German and English). The directory must contain `encoder*.onnx`, `decoder*.onnx`, `joiner*.onnx` (int8 exports are preferred automatically), and `tokens.txt`.
 2. Extract it locally (for example into `./models/`).
 3. Point `stt.sherpa_onnx.model_dir` in `config.toml` at that directory.
+4. Download `silero_vad.onnx` (sherpa-onnx releases, `asr-models` tag) to `./models/silero_vad.onnx` or set `audio.vad_model`. Voice activity detection is needed by every STT provider.
+
+> Offline (non-streaming) exports such as `sherpa-onnx-qwen3-asr-0.6B-int8` are not wired up in the MVP.
 
 Expected CPU behavior (reference: modern 8-core desktop CPU, `num_threads = 8`, `0 MB` VRAM):
 - `Nemotron 3.5 Streaming 0.6B INT8`: ~`0.18` RTF (~5.5× real-time), ~`800 MB` RAM, true streaming with mid-stream language switching.
-- `Qwen3-ASR 0.6B INT8` (offline): ~`0.11–0.16` RTF, ~`1.7–2.9 GB` RAM, very crisp single-language utterances.
 
 ### 2. Vision / Action Model (Ollama)
 
@@ -28,7 +30,7 @@ ollama pull hf.co/bartowski/Fara1.5-9B-GGUF:Q4_K_M
 ollama pull gemma4:e4b
 ```
 
-Copy [`../config.example.toml`](../config.example.toml) to `config.toml` and confirm the Ollama base URL (`http://127.0.0.1:11434/v1`).
+Copy [`../config.example.toml`](../config.example.toml) to `config.toml` in the repository root (or point `FREEFALL_CONFIG` at any path) and confirm the Ollama base URL (`http://127.0.0.1:11434/v1`). Each `[brain.profiles.*]` entry names its prompt/parser `adapter` (`fara`, `ui_tars`, or `gemma`), so custom model names work. Relative paths in the config resolve next to the config file.
 
 ## Optional: `llama.cpp` (`llama-server`)
 
