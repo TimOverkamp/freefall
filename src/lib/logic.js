@@ -63,14 +63,22 @@ export function actionTarget(a) {
  */
 export function describeAction(a) {
   switch (a.tool) {
-    case 'annotate': return `annotate "${a.label}"`;
-    case 'click': return `${a.button} click x${a.count} at (${a.x}, ${a.y})`;
-    case 'type_text': return `type "${a.text}"`;
-    case 'scroll': return `scroll (${a.dx}, ${a.dy}) at (${a.x}, ${a.y})`;
-    case 'hotkey': return `press ${a.keys.join('+')}`;
-    case 'wait': return `wait ${a.ms} ms`;
-    case 'ask_confirm': return `confirm: ${a.reason} (${describeAction(a.pending_action)})`;
-    case 'done': return `done: ${a.summary}`;
+    case 'annotate':
+      return `annotate "${a.label}"`;
+    case 'click':
+      return `${a.button} click x${a.count} at (${a.x}, ${a.y})`;
+    case 'type_text':
+      return `type "${a.text}"`;
+    case 'scroll':
+      return `scroll (${a.dx}, ${a.dy}) at (${a.x}, ${a.y})`;
+    case 'hotkey':
+      return `press ${a.keys.join('+')}`;
+    case 'wait':
+      return `wait ${a.ms} ms`;
+    case 'ask_confirm':
+      return `confirm: ${a.reason} (${describeAction(a.pending_action)})`;
+    case 'done':
+      return `done: ${a.summary}`;
   }
 }
 

@@ -1,4 +1,9 @@
-html, body { background: transparent; height: 100%; overflow: hidden; }
+html,
+body {
+  background: transparent;
+  height: 100%;
+  overflow: hidden;
+}
 
 /* Inset from the 420×132 window edge so the rounded hairline isn't clipped. */
 .pill {
@@ -23,8 +28,13 @@ header {
   user-select: none;
 }
 /* Children ignore the pointer so the drag region itself receives the mousedown. */
-header > * { pointer-events: none; }
-[data-state="confirm"] #state, [data-state="paused"] #state { color: var(--sunbreak); }
+header > * {
+  pointer-events: none;
+}
+[data-state='confirm'] #state,
+[data-state='paused'] #state {
+  color: var(--sunbreak);
+}
 
 /* Bottom-aligned so the newest of the streamed lines is always visible. */
 .text {
@@ -35,12 +45,32 @@ header > * { pointer-events: none; }
   justify-content: flex-end;
   overflow: hidden;
 }
-#text { margin: 0; line-height: 18px; }
-#text.muted { color: var(--haze); }
-#text.error { color: var(--storm); }
-#text.attention { color: var(--sunbreak); }
+#text {
+  margin: 0;
+  line-height: 18px;
+}
+#text.muted {
+  color: var(--haze);
+}
+#text.error {
+  color: var(--storm);
+}
+#text.attention {
+  color: var(--sunbreak);
+}
 
-.row { display: flex; gap: 6px; }
-.row .field { flex: 1; height: 28px; }
-.row .btn { height: 28px; padding-block: 0; }
-.gate { justify-content: flex-end; }
+.row {
+  display: flex;
+  gap: 6px;
+}
+.row .field {
+  flex: 1;
+  height: 28px;
+}
+.row .btn {
+  height: 28px;
+  padding-block: 0;
+}
+.gate {
+  justify-content: flex-end;
+}

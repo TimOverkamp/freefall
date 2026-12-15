@@ -29,8 +29,15 @@ type FFEvent =
   | { type: 'vad'; speaking: boolean }
   | { type: 'transcript'; text: string; is_final: boolean; language: string | null; latency_ms: number | null }
   | {
-      type: 'frame'; width: number; height: number; screen: [number, number, number, number];
-      diff: number; sent: boolean; sent_count: number; skipped_count: number; jpeg: string | null;
+      type: 'frame';
+      width: number;
+      height: number;
+      screen: [number, number, number, number];
+      diff: number;
+      sent: boolean;
+      sent_count: number;
+      skipped_count: number;
+      jpeg: string | null;
     }
   | { type: 'uia'; tree: string }
   | { type: 'reasoning'; delta: string }

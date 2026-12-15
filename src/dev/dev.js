@@ -244,7 +244,18 @@ function newStep() {
   steps.prepend(root);
   $('trace-empty').hidden = true;
   /** @type {Step} */
-  const step = { root, title, status, body, reasoning: null, reasoningLen: 0, reply: null, replyLen: 0, acted: false, timed: false };
+  const step = {
+    root,
+    title,
+    status,
+    body,
+    reasoning: null,
+    reasoningLen: 0,
+    reply: null,
+    replyLen: 0,
+    acted: false,
+    timed: false,
+  };
   history.push(step);
   if (history.length > MAX_STEPS) history.shift()?.root.remove();
   return step;

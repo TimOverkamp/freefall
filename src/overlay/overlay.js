@@ -64,7 +64,10 @@ async function draw(target, opts) {
       // Dry-run / guide-only: dashed crosshair = intended target, no input was sent.
       g.append(
         svg('circle', { class: 'dryrun', cx: p.x, cy: p.y, r: 13 }),
-        svg('path', { class: 'dryrun', d: `M${p.x - 26} ${p.y}h18M${p.x + 8} ${p.y}h18M${p.x} ${p.y - 26}v18M${p.x} ${p.y + 8}v18` }),
+        svg('path', {
+          class: 'dryrun',
+          d: `M${p.x - 26} ${p.y}h18M${p.x + 8} ${p.y}h18M${p.x} ${p.y - 26}v18M${p.x} ${p.y + 8}v18`,
+        }),
       );
     }
     anchor = { x: p.x - 13, y: p.y + 30 };
@@ -97,7 +100,10 @@ async function draw(target, opts) {
         const head = (/** @type {number} */ d) => `${tip.x - 12 * Math.cos(ang + d)} ${tip.y - 12 * Math.sin(ang + d)}`;
         g.append(
           svg('rect', { class: 'frame', x: a.x - 4, y: a.y - 4, width: w + 8, height: h + 8, rx: 8 }),
-          svg('path', { class: 'stroke', d: `M${tail.x} ${tail.y}L${tip.x} ${tip.y}M${head(0.45)}L${tip.x} ${tip.y}L${head(-0.45)}` }),
+          svg('path', {
+            class: 'stroke',
+            d: `M${tail.x} ${tail.y}L${tip.x} ${tip.y}M${head(0.45)}L${tip.x} ${tip.y}L${head(-0.45)}`,
+          }),
         );
         anchor = { x: tail.x - 40, y: tail.y - 30 };
         break;
@@ -105,7 +111,10 @@ async function draw(target, opts) {
       default: // crosshair
         g.append(
           svg('circle', { class: 'frame', cx, cy, r: 20 }),
-          svg('path', { class: 'stroke', d: `M${cx - 24} ${cy}h18M${cx + 6} ${cy}h18M${cx} ${cy - 24}v18M${cx} ${cy + 6}v18` }),
+          svg('path', {
+            class: 'stroke',
+            d: `M${cx - 24} ${cy}h18M${cx + 6} ${cy}h18M${cx} ${cy - 24}v18M${cx} ${cy + 6}v18`,
+          }),
         );
         anchor = { x: cx - 20, y: cy + 30 };
     }
