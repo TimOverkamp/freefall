@@ -101,8 +101,30 @@ pub fn install_hooks(
 #[cfg(windows)]
 mod win {
     use super::{AbortDetector, AbortReason};
+    use anyhow::anyhow;
+    use std::cell::RefCell;
     use std::sync::Arc;
-    use std::sync::atomic::AtomicBool;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc;
+    use std::time::Instant;
+    use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CallNextHookEx, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_INJECTED, LLMHF_INJECTED, MSG, MSLLHOOKSTRUCT,
+        SetWindowsHookExW, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_MOUSEMOVE, WM_SYSKEYDOWN,
+    };
+
+    struct HookState {
+        detector: AbortDetector,
+        active: Arc<AtomicBool>,
+        on_abort: Box<dyn Fn(AbortReason)>,
+    }
+
+    // Low-level hook procs run on the installing thread's message loop, so thread-local state suffices.
+    thread_local! {
+        static STATE: RefCell<Option<HookState>> = const { RefCell::new(None) };
+    }
 
     /// Installs `WH_MOUSE_LL` / `WH_KEYBOARD_LL` on a dedicated message-loop thread.
     /// `active` gates mouse takeover (only while the agent controls input); double-Esc always fires.
@@ -111,8 +133,62 @@ mod win {
         active: Arc<AtomicBool>,
         on_abort: impl Fn(AbortReason) + Send + 'static,
     ) -> anyhow::Result<()> {
-        let _ = (AbortDetector::new(threshold_px), active, on_abort);
-        anyhow::bail!("TODO(win): hooks not implemented yet")
+        let (ready, ready_rx) = mpsc::channel();
+        std::thread::Builder::new().name("input-hooks".into()).spawn(move || {
+            let detector = AbortDetector::new(threshold_px);
+            STATE.set(Some(HookState { detector, active, on_abort: Box::new(on_abort) }));
+            // SAFETY: the procs are 'static fns; hooks die with this thread, which never returns while hooked.
+            let installed = unsafe {
+                GetModuleHandleW(None).and_then(|module| {
+                    SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), Some(module.into()), 0)?;
+                    SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), Some(module.into()), 0)
+                })
+            };
+            let ok = installed.is_ok();
+            let _ = ready.send(installed.map(drop));
+            if ok {
+                let mut msg = MSG::default();
+                // Hook callbacks are dispatched from inside GetMessageW; nothing else to pump.
+                while unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0 {}
+            }
+        })?;
+        ready_rx
+            .recv()
+            .map_err(|_| anyhow!("input hook thread died"))?
+            .map_err(|e| anyhow!("installing input hooks: {e}"))
+    }
+
+    fn fire(check: impl FnOnce(&mut AbortDetector, bool) -> Option<AbortReason>) {
+        STATE.with_borrow_mut(|state| {
+            if let Some(s) = state
+                && let Some(reason) = check(&mut s.detector, s.active.load(Ordering::Relaxed))
+            {
+                (s.on_abort)(reason);
+            }
+        });
+    }
+
+    unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        if code == HC_ACTION as i32 && wparam.0 as u32 == WM_MOUSEMOVE {
+            // SAFETY: for HC_ACTION, lparam points to an MSLLHOOKSTRUCT.
+            let m = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
+            let injected = m.flags & LLMHF_INJECTED != 0;
+            fire(|d, active| d.on_mouse_move(m.pt.x, m.pt.y, injected, active).then_some(AbortReason::MouseMoved));
+        }
+        unsafe { CallNextHookEx(None, code, wparam, lparam) }
+    }
+
+    unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        let msg = wparam.0 as u32;
+        if code == HC_ACTION as i32 && (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) {
+            // SAFETY: for HC_ACTION, lparam points to a KBDLLHOOKSTRUCT.
+            let k = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
+            if k.vkCode == VK_ESCAPE.0 as u32 {
+                let injected = k.flags.contains(LLKHF_INJECTED);
+                fire(|d, _| d.on_escape(injected, Instant::now()).then_some(AbortReason::DoubleEsc));
+            }
+        }
+        unsafe { CallNextHookEx(None, code, wparam, lparam) }
     }
 }
 

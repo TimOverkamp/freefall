@@ -994,6 +994,7 @@ dependencies = [
  "tokio",
  "toml",
  "tungstenite",
+ "windows",
 ]
 
 [[package]]

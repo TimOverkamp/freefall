@@ -60,7 +60,7 @@ pub fn target_size(w: u32, h: u32, max_width: u32) -> (u32, u32) {
 
 /// Downscales and JPEG-encodes `f` for the vision model.
 pub fn encode(f: &Frame, max_width: u32) -> Result<Encoded> {
-    let rgb: Vec<u8> = f.bgra.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]).collect();
+    let rgb: Vec<u8> = f.bgra.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0]]).collect();
     let img = ImageBuffer::<Rgb<u8>, _>::from_raw(f.width, f.height, rgb)
         .ok_or_else(|| anyhow::anyhow!("frame buffer size mismatch"))?;
     let (w, h) = target_size(f.width, f.height, max_width);
@@ -148,11 +148,156 @@ impl Ring {
 
 #[cfg(windows)]
 mod win {
-    use super::FrameSource;
-    use anyhow::{Result, bail};
+    use super::{Frame, FrameSource};
+    use anyhow::{Context, Result, bail};
+    use windows::Win32::Foundation::HMODULE;
+    use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
+    use windows::Win32::Graphics::Direct3D11::*;
+    use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
+    use windows::Win32::Graphics::Dxgi::*;
+    use windows::core::Interface;
+
+    struct Duplication {
+        device: ID3D11Device,
+        ctx: ID3D11DeviceContext,
+        output: IDXGIOutput1,
+        /// `None` after `DXGI_ERROR_ACCESS_LOST` until re-created.
+        dup: Option<IDXGIOutputDuplication>,
+        staging: Option<(ID3D11Texture2D, u32, u32)>,
+    }
+
+    // SAFETY: D3D11 devices/DXGI objects are free-threaded; the immediate context is only touched by
+    // whichever single thread currently owns this source.
+    unsafe impl Send for Duplication {}
 
     pub fn open(monitor: &str) -> Result<Box<dyn FrameSource>> {
-        bail!("TODO(win): DXGI capture for {monitor}")
+        let (adapter, output) = find_output(monitor)?;
+        let (mut device, mut ctx) = (None, None);
+        // SAFETY: out-params are valid locals; D3D_DRIVER_TYPE_UNKNOWN is required with an explicit adapter.
+        unsafe {
+            D3D11CreateDevice(
+                &adapter,
+                D3D_DRIVER_TYPE_UNKNOWN,
+                HMODULE::default(),
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                None,
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                Some(&mut ctx),
+            )
+        }
+        .context("D3D11CreateDevice")?;
+        let (device, ctx) = (device.context("no D3D11 device")?, ctx.context("no D3D11 context")?);
+        let output: IDXGIOutput1 = output.cast()?;
+        let dup = unsafe { output.DuplicateOutput(&device) }.context("DuplicateOutput")?;
+        Ok(Box::new(Duplication { device, ctx, output, dup: Some(dup), staging: None }))
+    }
+
+    /// `"primary"` = the attached output at desktop origin (0,0); otherwise a 0-based index over all adapters.
+    fn find_output(monitor: &str) -> Result<(IDXGIAdapter1, IDXGIOutput)> {
+        let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1() }.context("CreateDXGIFactory1")?;
+        let mut outputs = Vec::new();
+        for adapter in (0..).map_while(|i| unsafe { factory.EnumAdapters1(i) }.ok()) {
+            for output in (0..).map_while(|i| unsafe { adapter.EnumOutputs(i) }.ok()) {
+                outputs.push((adapter.clone(), output));
+            }
+        }
+        let found = if monitor == "primary" {
+            outputs.into_iter().find(|(_, o)| {
+                unsafe { o.GetDesc() }.is_ok_and(|d| {
+                    let r = d.DesktopCoordinates;
+                    d.AttachedToDesktop.as_bool() && r.left == 0 && r.top == 0
+                })
+            })
+        } else {
+            let index: usize = monitor
+                .parse()
+                .with_context(|| format!("monitor must be \"primary\" or an output index, got `{monitor}`"))?;
+            outputs.into_iter().nth(index)
+        };
+        found.with_context(|| format!("no DXGI output for monitor `{monitor}`"))
+    }
+
+    impl Duplication {
+        fn read(&mut self, info: &DXGI_OUTDUPL_FRAME_INFO, resource: Option<IDXGIResource>) -> Result<Option<Frame>> {
+            if info.LastPresentTime == 0 {
+                return Ok(None); // cursor-only update
+            }
+            let texture: ID3D11Texture2D = resource.context("AcquireNextFrame returned no resource")?.cast()?;
+            let mut desc = D3D11_TEXTURE2D_DESC::default();
+            unsafe { texture.GetDesc(&mut desc) };
+            if desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM {
+                bail!("unexpected desktop format {:?}", desc.Format);
+            }
+            // shortcut: rotated (portrait) outputs come back unrotated; DXGI_OUTPUT_DESC.Rotation is ignored.
+            let (w, h) = (desc.Width, desc.Height);
+            let staging = match &self.staging {
+                Some((t, sw, sh)) if (*sw, *sh) == (w, h) => t.clone(),
+                _ => {
+                    let sd = D3D11_TEXTURE2D_DESC {
+                        Usage: D3D11_USAGE_STAGING,
+                        CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+                        BindFlags: 0,
+                        MiscFlags: 0,
+                        MipLevels: 1,
+                        ArraySize: 1,
+                        ..desc
+                    };
+                    let mut t = None;
+                    unsafe { self.device.CreateTexture2D(&sd, None, Some(&mut t)) }.context("staging texture")?;
+                    let t = t.context("no staging texture")?;
+                    self.staging = Some((t.clone(), w, h));
+                    t
+                }
+            };
+            let mut map = D3D11_MAPPED_SUBRESOURCE::default();
+            unsafe {
+                self.ctx.CopyResource(&staging, &texture);
+                self.ctx.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut map))
+            }
+            .context("mapping staging texture")?;
+            let row = w as usize * 4;
+            let mut bgra = Vec::with_capacity(row * h as usize);
+            for y in 0..h as usize {
+                // SAFETY: the mapping holds `h` rows of `RowPitch >= w * 4` bytes until Unmap.
+                bgra.extend_from_slice(unsafe {
+                    std::slice::from_raw_parts((map.pData as *const u8).add(y * map.RowPitch as usize), row)
+                });
+            }
+            unsafe { self.ctx.Unmap(&staging, 0) };
+            let r = unsafe { self.output.GetDesc() }?.DesktopCoordinates;
+            Ok(Some(Frame { width: w, height: h, origin: (r.left, r.top), bgra }))
+        }
+    }
+
+    impl FrameSource for Duplication {
+        fn grab(&mut self, timeout_ms: u32) -> Result<Option<Frame>> {
+            let Some(dup) = self.dup.clone() else {
+                // The lost duplication was released first, as DXGI requires before re-creating.
+                let dup = unsafe { self.output.DuplicateOutput(&self.device) };
+                self.dup = Some(dup.context("re-creating desktop duplication")?);
+                return Ok(None);
+            };
+            let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
+            let mut resource = None;
+            match unsafe { dup.AcquireNextFrame(timeout_ms, &mut info, &mut resource) } {
+                Ok(()) => {}
+                Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => return Ok(None),
+                Err(e) if e.code() == DXGI_ERROR_ACCESS_LOST => {
+                    // Mode change, secure desktop (UAC) or fullscreen switch.
+                    drop(dup);
+                    self.dup = None;
+                    return self.grab(0);
+                }
+                Err(e) => return Err(e).context("AcquireNextFrame"),
+            }
+            let frame = self.read(&info, resource);
+            let released = unsafe { dup.ReleaseFrame() };
+            let frame = frame?;
+            released.context("ReleaseFrame")?;
+            Ok(frame)
+        }
     }
 }
 

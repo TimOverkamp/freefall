@@ -20,11 +20,26 @@ pub fn style_overlay(window: &WebviewWindow, click_through: bool) -> Result<()> 
 
 #[cfg(windows)]
 mod win {
-    use anyhow::{Result, bail};
+    use anyhow::Result;
     use tauri::WebviewWindow;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GWL_EXSTYLE, GetWindowLongPtrW, SetWindowDisplayAffinity, SetWindowLongPtrW, WDA_EXCLUDEFROMCAPTURE,
+        WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    };
 
     pub fn style(window: &WebviewWindow, click_through: bool) -> Result<()> {
-        let _ = (window.hwnd()?, click_through);
-        bail!("TODO(win)")
+        // tauri and this crate share windows 0.62, so its HWND is ours.
+        let hwnd = window.hwnd()?;
+        let mut ex = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+        if click_through {
+            ex |= WS_EX_LAYERED | WS_EX_TRANSPARENT;
+        }
+        // SAFETY: hwnd is a live top-level window owned by this process.
+        unsafe {
+            SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)?;
+            let current = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, current | ex.0 as isize);
+        }
+        Ok(())
     }
 }

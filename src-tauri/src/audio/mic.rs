@@ -113,14 +113,90 @@ impl<D: Detector> Segmenter<D> {
 
 #[cfg(windows)]
 mod win {
-    use anyhow::{Result, bail};
+    use super::SAMPLE_RATE;
+    use anyhow::{Context, Result, anyhow};
     use std::sync::Arc;
-    use std::sync::atomic::AtomicBool;
-    use std::sync::mpsc::Sender;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc::{self, Sender};
     use std::thread::JoinHandle;
+    use std::time::Duration;
+    use windows::Win32::Media::Audio::*;
+    use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
 
-    pub fn start_capture(_tx: Sender<Vec<f32>>, _stop: Arc<AtomicBool>) -> Result<JoinHandle<()>> {
-        bail!("TODO(win): WASAPI capture")
+    const CHUNK: usize = 512;
+    /// mmreg.h `WAVE_FORMAT_IEEE_FLOAT`; saves pulling in the whole Win32_Media_Multimedia feature.
+    const WAVE_FORMAT_IEEE_FLOAT: u16 = 3;
+
+    pub fn start_capture(tx: Sender<Vec<f32>>, stop: Arc<AtomicBool>) -> Result<JoinHandle<()>> {
+        let (ready, ready_rx) = mpsc::channel();
+        let handle = std::thread::Builder::new().name("mic".into()).spawn(move || match open() {
+            Ok((client, capture)) => {
+                let _ = ready.send(Ok(()));
+                if let Err(e) = pump(&capture, &tx, &stop) {
+                    eprintln!("mic capture stopped: {e}");
+                }
+                let _ = unsafe { client.Stop() };
+            }
+            Err(e) => {
+                let _ = ready.send(Err(e));
+            }
+        })?;
+        ready_rx.recv().map_err(|_| anyhow!("mic thread died during init"))??;
+        Ok(handle)
+    }
+
+    fn open() -> Result<(IAudioClient, IAudioCaptureClient)> {
+        // AUTOCONVERTPCM makes the shared-mode engine resample/downmix to our 16 kHz mono f32.
+        let format = WAVEFORMATEX {
+            wFormatTag: WAVE_FORMAT_IEEE_FLOAT,
+            nChannels: 1,
+            nSamplesPerSec: SAMPLE_RATE,
+            nAvgBytesPerSec: SAMPLE_RATE * 4,
+            nBlockAlign: 4,
+            wBitsPerSample: 32,
+            cbSize: 0,
+        };
+        let flags = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+        // SAFETY: plain COM calls on this freshly COM-initialized thread; `format` outlives Initialize.
+        unsafe {
+            CoInitializeEx(None, COINIT_MULTITHREADED).ok().context("CoInitializeEx")?;
+            let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+            let device = devices.GetDefaultAudioEndpoint(eCapture, eConsole).context("no default microphone")?;
+            let client: IAudioClient = device.Activate(CLSCTX_ALL, None).context("activating IAudioClient")?;
+            // 200 ms engine buffer (100 ns units) gives plenty of slack for the 10 ms poll.
+            client
+                .Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 2_000_000, 0, &format, None)
+                .context("IAudioClient::Initialize (16 kHz mono f32)")?;
+            let capture: IAudioCaptureClient = client.GetService()?;
+            client.Start().context("IAudioClient::Start")?;
+            Ok((client, capture))
+        }
+    }
+
+    /// Polls WASAPI every ~10 ms and forwards 512-sample chunks until `stop` or the receiver hangs up.
+    fn pump(capture: &IAudioCaptureClient, tx: &Sender<Vec<f32>>, stop: &AtomicBool) -> windows::core::Result<()> {
+        let mut pending: Vec<f32> = Vec::with_capacity(CHUNK * 4);
+        while !stop.load(Ordering::Relaxed) {
+            while unsafe { capture.GetNextPacketSize() }? > 0 {
+                let (mut data, mut frames, mut flags) = (std::ptr::null_mut(), 0u32, 0u32);
+                unsafe { capture.GetBuffer(&mut data, &mut frames, &mut flags, None, None) }?;
+                if flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 {
+                    pending.resize(pending.len() + frames as usize, 0.0);
+                } else {
+                    // SAFETY: GetBuffer yielded `frames` mono f32 samples at `data`, valid until ReleaseBuffer.
+                    pending
+                        .extend_from_slice(unsafe { std::slice::from_raw_parts(data as *const f32, frames as usize) });
+                }
+                unsafe { capture.ReleaseBuffer(frames) }?;
+            }
+            while pending.len() >= CHUNK {
+                if tx.send(pending.drain(..CHUNK).collect()).is_err() {
+                    return Ok(());
+                }
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        Ok(())
     }
 }
 
