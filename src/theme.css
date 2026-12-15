@@ -1,0 +1,107 @@
+/* Freefall design tokens (docs/DESIGN.md). Shared by every window. */
+:root {
+  --stratosphere: #0b1220;
+  --twilight: #121c2e;
+  --cloud-deck: #1c2a40;
+  --cirrus-mist: #dce7f4;
+  --haze: #8da2be;
+  --horizon: #7cc4fa;
+  --clear: #6ed3b4;
+  --sunbreak: #f2c478;
+  --storm: #e87d7b;
+
+  --hairline: rgba(220, 231, 244, 0.12);
+  --hairline-strong: rgba(220, 231, 244, 0.18);
+  --ring-stroke: rgba(124, 196, 250, 0.85);
+  --ring-frame: rgba(124, 196, 250, 0.32);
+  --glass: rgba(24, 42, 69, 0.84);
+  --glass-blur: blur(18px);
+
+  --radius-pill: 21px;
+  --radius-panel: 14px;
+  --radius-control: 8px;
+
+  --font-ui: "Instrument Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --fade: 180ms;
+  color-scheme: dark;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body { margin: 0; }
+[hidden] { display: none !important; }
+
+body {
+  font: 400 13px/1.45 var(--font-ui);
+  letter-spacing: -0.01em;
+  color: var(--cirrus-mist);
+  -webkit-font-smoothing: antialiased;
+}
+
+.mono { font-family: var(--font-mono); letter-spacing: 0; }
+
+.wordmark {
+  font-family: var(--font-ui);
+  font-weight: 650;
+  letter-spacing: -0.035em;
+  text-transform: lowercase;
+}
+
+:focus-visible { outline: 2px solid var(--horizon); outline-offset: 2px; }
+
+button, input, select, textarea { font: inherit; letter-spacing: inherit; color: inherit; }
+
+.btn {
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-control);
+  background: rgba(220, 231, 244, 0.06);
+  padding: 5px 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.btn:hover { background: rgba(220, 231, 244, 0.11); }
+.btn:disabled { opacity: 0.5; cursor: default; }
+.btn-primary { background: var(--horizon); border-color: transparent; color: var(--stratosphere); }
+.btn-primary:hover { background: #95cffb; }
+.btn-attention { background: var(--sunbreak); border-color: transparent; color: var(--stratosphere); }
+.btn-attention:hover { background: #f5d093; }
+
+.field {
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  background: rgba(11, 18, 32, 0.55);
+  padding: 5px 10px;
+  min-width: 0;
+}
+.field::placeholder { color: var(--haze); }
+.field:focus-visible { outline-offset: 0; border-color: transparent; }
+
+/* State dot: colour cuts immediately (no transition) so Paused reads as an instant stop. */
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--haze);
+}
+[data-state="listening"] .dot { background: var(--horizon); animation: breathe 2.4s ease-in-out infinite; }
+[data-state="thinking"] .dot { background: var(--cirrus-mist); }
+[data-state="acting"] .dot { background: var(--horizon); }
+[data-state="paused"] .dot,
+[data-state="confirm"] .dot { background: var(--sunbreak); }
+
+@keyframes breathe {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(124, 196, 250, 0.45); opacity: 1; }
+  50% { box-shadow: 0 0 0 5px rgba(124, 196, 250, 0); opacity: 0.7; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}

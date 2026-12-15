@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Freefall Dev</title>
+  <link rel="stylesheet" href="../theme.css">
+  <link rel="stylesheet" href="dev.css">
+  <script type="module" src="dev.js"></script>
+</head>
+<body>
+  <header class="top">
+    <svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><path fill-rule="evenodd" fill="currentColor" d="M32 49C30.4 49 28.9 48.2 27.9 46.9L9.5 21.1C8.1 19.1 9.9 16.4 12.3 16.9L28.6 20.6C30.8 21.1 33.2 21.1 35.4 20.6L51.7 16.9C54.1 16.4 55.9 19.1 54.5 21.1L36.1 46.9C35.1 48.2 33.6 49 32 49ZM32 39.2 23.5 27.2 32 29.2 40.5 27.2Z"/></svg>
+    <span class="wordmark">freefall</span>
+    <span class="sub">Dev inspector</span>
+    <span class="chip state" id="state-chip" data-state="idle"><span class="dot"></span><span id="state" role="status">Idle</span></span>
+    <p class="err" id="err" role="alert" hidden></p>
+  </header>
+
+  <main class="grid">
+    <section class="pane controls" aria-labelledby="h-controls">
+      <h2 id="h-controls">Controls</h2>
+      <label class="stack">Speech-to-text
+        <select id="stt" class="field">
+          <option value="sherpa_onnx">sherpa-onnx (CPU streaming)</option>
+          <option value="openai_ws">Realtime WebSocket</option>
+          <option value="direct_audio">Direct audio to VLM</option>
+        </select>
+      </label>
+      <label class="stack">Brain profile
+        <select id="profile" class="field"></select>
+      </label>
+      <label class="switch"><input type="checkbox" role="switch" id="guide_only"> Guide only</label>
+      <label class="switch"><input type="checkbox" role="switch" id="dry_run"> Dry run</label>
+      <div class="buttons">
+        <button class="btn" id="listen" type="button" aria-pressed="false">Start listening</button>
+        <button class="btn" id="pause" type="button">Pause</button>
+      </div>
+      <form id="ask" class="buttons">
+        <label class="visually-hidden" for="cmd">Command</label>
+        <input id="cmd" class="field grow" placeholder="Type a command" autocomplete="off" spellcheck="false">
+        <button class="btn btn-primary" type="submit">Send</button>
+      </form>
+      <div class="buttons">
+        <button class="btn" id="export" type="button">Export JSONL</button>
+      </div>
+      <p class="path" id="export-path" aria-live="polite" hidden></p>
+    </section>
+
+    <section class="pane transcript" aria-labelledby="h-transcript">
+      <h2 id="h-transcript">Transcript</h2>
+      <div class="meter-row">
+        <span class="muted">Mic</span>
+        <div class="meter" role="meter" aria-label="Mic level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="meter"><div id="meter-fill"></div></div>
+        <span class="vad" id="vad" data-speaking="false"><span class="vad-dot"></span><span id="vad-label">Silent</span></span>
+      </div>
+      <div class="timeline" id="timeline" aria-label="Speech in the last 30 seconds" role="img"></div>
+      <p class="caption">Speech in the last 30 seconds</p>
+      <p class="partial" id="partial" aria-live="polite"></p>
+      <ol class="utterances" id="utterances"></ol>
+    </section>
+
+    <section class="pane frame" aria-labelledby="h-frame">
+      <h2 id="h-frame">Frame</h2>
+      <figure class="shot" id="shot">
+        <img id="frame-img" alt="Last frame sent to the model" hidden>
+        <svg id="frame-marks" aria-hidden="true"></svg>
+        <figcaption id="frame-empty" class="muted">No frame sent yet.</figcaption>
+      </figure>
+      <dl class="stats">
+        <div><dt>Diff</dt><dd class="mono" id="f-diff">–</dd></div>
+        <div><dt>Resolution</dt><dd class="mono" id="f-res">–</dd></div>
+        <div><dt>Monitor</dt><dd class="mono" id="f-screen">–</dd></div>
+        <div><dt>Sent</dt><dd class="mono" id="f-sent">0</dd></div>
+        <div><dt>Skipped</dt><dd class="mono" id="f-skipped">0</dd></div>
+      </dl>
+      <details class="uia">
+        <summary>UIA tree</summary>
+        <pre class="mono" id="uia">No tree yet.</pre>
+      </details>
+    </section>
+
+    <section class="pane trace" aria-labelledby="h-trace">
+      <h2 id="h-trace">Trace</h2>
+      <p class="muted" id="trace-empty">Steps appear here as the agent thinks.</p>
+      <ol class="steps" id="steps"></ol>
+    </section>
+  </main>
+</body>
+</html>
