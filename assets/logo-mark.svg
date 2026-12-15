@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Freefall logo">
+  <defs>
+    <linearGradient id="sky" x1="18%" y1="0%" x2="82%" y2="100%">
+      <stop offset="0%" stop-color="#0A1221"/>
+      <stop offset="52%" stop-color="#14233C"/>
+      <stop offset="100%" stop-color="#223859"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="66%" r="54%">
+      <stop offset="0%" stop-color="#7CC4FA" stop-opacity="0.34"/>
+      <stop offset="58%" stop-color="#4A86B8" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#0A1221" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="wing" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#F2F7FC"/>
+      <stop offset="68%" stop-color="#DCE7F4"/>
+      <stop offset="100%" stop-color="#8ECDFC"/>
+    </linearGradient>
+    <linearGradient id="trail" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#7CC4FA" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#7CC4FA" stop-opacity="0.58"/>
+    </linearGradient>
+    <clipPath id="tile">
+      <rect x="0" y="0" width="256" height="256" rx="58"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#tile)">
+    <rect width="256" height="256" fill="url(#sky)"/>
+    <rect width="256" height="256" fill="url(#glow)"/>
+
+    <!-- Faint altitude stars -->
+    <circle cx="52" cy="52" r="1.7" fill="#DCE7F4" opacity="0.55"/>
+    <circle cx="198" cy="46" r="1.5" fill="#DCE7F4" opacity="0.45"/>
+    <circle cx="212" cy="94" r="1.2" fill="#DCE7F4" opacity="0.30"/>
+    <circle cx="42" cy="110" r="1.1" fill="#DCE7F4" opacity="0.28"/>
+
+    <!-- Layered cloud deck -->
+    <path d="M-12 204 C18 176, 56 176, 86 196 C112 162, 162 158, 192 188 C218 172, 246 174, 270 198 L270 264 L-12 264 Z" fill="#1C2E4A" opacity="0.88"/>
+    <path d="M-10 222 C28 198, 72 202, 108 218 C144 190, 192 194, 224 214 C244 202, 258 206, 270 218 L270 264 L-10 264 Z" fill="#2A4266" opacity="0.62"/>
+    <path d="M-10 222 C28 198, 72 202, 108 218 C144 190, 192 194, 224 214 C244 202, 258 206, 270 218" fill="none" stroke="#9ED3FB" stroke-opacity="0.22" stroke-width="1.5"/>
+
+    <!-- Soft descent slipstream -->
+    <path d="M128 32 L128 112" stroke="url(#trail)" stroke-width="3" stroke-linecap="round"/>
+    <path d="M108 52 L108 94" stroke="url(#trail)" stroke-width="1.6" stroke-linecap="round" opacity="0.48"/>
+    <path d="M148 52 L148 94" stroke="url(#trail)" stroke-width="1.6" stroke-linecap="round" opacity="0.48"/>
+
+    <!-- Upper cloud wisps -->
+    <rect x="44" y="126" width="64" height="12" rx="6" fill="#DCE7F4" opacity="0.18"/>
+    <rect x="150" y="108" width="60" height="11" rx="5.5" fill="#DCE7F4" opacity="0.15"/>
+
+    <!-- Freefall glider chevron (optically centered) -->
+    <g transform="translate(0, -6)">
+      <path d="M128 176
+               C124.2 176 120.7 174.1 118.4 170.9
+               L68 100.5
+               C64.9 96.2 68.7 90.4 73.9 91.5
+               L119.5 101.6
+               C125.1 102.9 130.9 102.9 136.5 101.6
+               L182.1 91.5
+               C187.3 90.4 191.1 96.2 188 100.5
+               L137.6 170.9
+               C135.3 174.1 131.8 176 128 176 Z"
+            fill="url(#wing)"/>
+      <path d="M128 148 L102 114 L128 120 L154 114 Z" fill="#13233B" opacity="0.92"/>
+    </g>
+
+    <!-- Lower cloud ribbons -->
+    <rect x="144" y="186" width="74" height="13" rx="6.5" fill="#CFE5FA" opacity="0.24"/>
+    <rect x="36" y="216" width="90" height="11" rx="5.5" fill="#CFE5FA" opacity="0.15"/>
+
+    <!-- Subtle inner glass bezel -->
+    <rect x="1" y="1" width="254" height="254" rx="57" fill="none" stroke="#DCE7F4" stroke-opacity="0.12" stroke-width="2"/>
+  </g>
+</svg>

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Freefall icon">
+  <!-- Crisp monochrome glyph with matching cutout wing for tray icons and favicons -->
+  <path fill-rule="evenodd" clip-rule="evenodd"
+        d="M32 49
+           C30.4 49 28.9 48.2 27.9 46.9
+           L9.5 21.1
+           C8.1 19.1 9.9 16.4 12.3 16.9
+           L28.6 20.6
+           C30.8 21.1 33.2 21.1 35.4 20.6
+           L51.7 16.9
+           C54.1 16.4 55.9 19.1 54.5 21.1
+           L36.1 46.9
+           C35.1 48.2 33.6 49 32 49 Z
+           M32 39.2 L23.5 27.2 L32 29.2 L40.5 27.2 Z"
+        fill="currentColor"/>
+  <path d="M32 8 L32 14.5" stroke="currentColor" stroke-width="3" stroke-linecap="round" opacity="0.55"/>
+  <rect x="40" y="51" width="16" height="4" rx="2" fill="currentColor" opacity="0.45"/>
+  <rect x="8" y="42" width="12" height="3.5" rx="1.75" fill="currentColor" opacity="0.32"/>
+</svg>

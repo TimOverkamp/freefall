@@ -1,0 +1,17 @@
+# Freefall
+
+# Build outputs
+target/
+dist/
+node_modules/
+
+# Local configuration and runtime traces
+config.toml
+traces/
+*.jsonl
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
