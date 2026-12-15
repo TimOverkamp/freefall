@@ -12,5 +12,6 @@
   "devDependencies": {
     "@tauri-apps/cli": "2.13.1",
     "typescript": "5.9.3"
-  }
+  },
+  "license": "MIT"
 }

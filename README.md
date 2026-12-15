@@ -115,3 +115,7 @@ CI (`.github/workflows/ci.yml`) runs these on Ubuntu, and runs clippy, tests and
 - [`assets/banner.svg`](assets/banner.svg): hero banner
 - [`assets/logo-mark.svg`](assets/logo-mark.svg): app icon mark (`src-tauri/icons/` is generated from it)
 - [`assets/logo-mark-mono.svg`](assets/logo-mark-mono.svg): monochrome glyph for favicons and monochrome contexts
+
+## License
+
+[MIT](LICENSE)
