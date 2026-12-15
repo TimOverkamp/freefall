@@ -21,7 +21,7 @@ use control::tools::ToolExecutor;
 use events::{AgentState, Bus, Event, Settings};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::async_runtime::JoinHandle;
@@ -43,6 +43,8 @@ pub struct App {
     /// True while the agent controls input, arming physical-mouse takeover.
     active: Arc<AtomicBool>,
     task: Mutex<Option<JoinHandle<()>>>,
+    /// Bumped per task so a replaced task's epilogue can't clobber its successor's state.
+    task_gen: AtomicU64,
     /// Stop flag of the running audio pipeline, if listening.
     listening: Mutex<Option<Arc<AtomicBool>>>,
     tts: Box<dyn tts::TtsProvider>,
@@ -75,6 +77,7 @@ impl App {
             abort,
             active: Arc::new(AtomicBool::new(false)),
             task: Mutex::new(None),
+            task_gen: AtomicU64::new(0),
             listening: Mutex::new(None),
             tts,
         })
@@ -154,6 +157,7 @@ impl App {
     fn start_task(self: &Arc<Self>, instruction: String, audio_wav: Option<Vec<u8>>, stages: Vec<(String, u64)>) {
         self.cancel_task();
         self.abort.store(false, Ordering::SeqCst); // a fresh command is consent to act again
+        let generation = self.task_gen.fetch_add(1, Ordering::SeqCst) + 1;
         let me = self.clone();
         let handle = tauri::async_runtime::spawn(async move {
             me.active.store(true, Ordering::SeqCst);
@@ -188,6 +192,9 @@ impl App {
                 }
                 BrainKind::Acp => run_task(&AcpProvider, &ports, instruction, audio_wav, stages).await,
             };
+            if me.task_gen.load(Ordering::SeqCst) != generation {
+                return; // replaced while finishing; the new task owns `active` and state
+            }
             me.active.store(false, Ordering::SeqCst);
             if me.abort.load(Ordering::SeqCst) {
                 return; // takeover already reported Paused
@@ -313,12 +320,16 @@ fn submit_text(app: AppState, text: String) {
     let text = text.trim().to_string();
     if !text.is_empty() {
         app.bus.emit(Event::Transcript { text: text.clone(), is_final: true, language: None, latency_ms: None });
+        control::overlay::restore_focus();
         app.start_task(text, None, vec![]);
     }
 }
 
 #[tauri::command]
 fn confirm(app: AppState, approved: bool) -> bool {
+    if approved {
+        control::overlay::restore_focus();
+    }
     app.confirm.answer(approved)
 }
 
