@@ -42,16 +42,16 @@ Win32, DXGI, WASAPI and UI Automation code is behind `#[cfg(windows)]`. On other
 
 Prerequisites:
 - Rust (stable, MSVC toolchain);
-- Node.js 22+;
+- [Bun](https://bun.sh) 1.2+ (`winget install Oven-sh.Bun`);
 - Visual Studio Build Tools (C++);
 - WebView2 (preinstalled on Windows 11).
 
 `sherpa-onnx` downloads its prebuilt static libraries on the first build.
 
 ```bash
-npm install
-npm run dev          # tauri dev (debug build + webviews)
-npx tauri build      # release binary in target/release/ (bundling is off for the MVP)
+bun install
+bun run dev          # tauri dev (debug build + webviews)
+bun run build        # release binary in target/release/ (bundling is off for the MVP)
 ```
 
 ## Configure
@@ -76,7 +76,7 @@ Default hotkeys: `Ctrl+Space` toggles listening, `Ctrl+Shift+D` toggles the Dev 
 cargo test                                               # Rust unit + mock-server contract tests
 cargo clippy --all-targets -- -D warnings
 cargo fmt --all -- --check
-npm run check && npm test                                # JSDoc type-check + frontend helper tests
+bun run check && bun run test                            # JSDoc type-check (tsc) + frontend helper tests
 rustup target add x86_64-pc-windows-msvc
 cargo clippy --target x86_64-pc-windows-msvc -- -D warnings   # type-checks the Win32 code from Linux/macOS
 ```

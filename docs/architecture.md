@@ -7,7 +7,7 @@ Freefall separates real-time desktop work (capture, input hooks, overlay renderi
 ```text
 freefall/
 ├── Cargo.toml                   # Workspace (single member: src-tauri)
-├── package.json                 # Tauri CLI + TypeScript (JSDoc type-check only, no bundler)
+├── package.json                 # Bun scripts: Tauri CLI + TypeScript (JSDoc type-check only, no bundler)
 ├── config.example.toml          # Also the built-in defaults when no config.toml exists
 ├── assets/                      # Banner, logo mark, mono tray glyph
 ├── src-tauri/
@@ -36,7 +36,7 @@ freefall/
 │           └── safety.rs        # WH_MOUSE_LL / WH_KEYBOARD_LL abort hook + confirm-gates
 └── src/                         # One web frontend for all windows (vanilla ES modules)
     ├── theme.css                # Dark sky and cloud tokens from docs/DESIGN.md
-    ├── lib/                     # Tauri bridge + DOM-free helpers (unit-tested with node --test)
+    ├── lib/                     # Tauri bridge + DOM-free helpers (unit-tested with bun test)
     ├── overlay/                 # Live mode: annotation canvas (click-through) + Live Pill window
     └── dev/                     # Dev mode: Transcript, Frame, Trace, and Controls panes
 ```

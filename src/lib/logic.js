@@ -1,4 +1,4 @@
-// Pure helpers shared by the overlay, pill and dev windows. No DOM: importable by `node --test`.
+// Pure helpers shared by the overlay, pill and dev windows. No DOM: importable by `bun test`.
 
 /** @type {Record<AgentState, string>} */
 export const STATE_LABELS = {
