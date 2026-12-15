@@ -83,13 +83,15 @@ impl BrainProvider for OpenAiCompat {
             bail!("{url} returned {status}: {}", resp.text().await.unwrap_or_default());
         }
 
-        let (mut reasoning, mut content, mut buf) = (String::new(), String::new(), String::new());
+        let (mut reasoning, mut content) = (String::new(), String::new());
+        // Bytes, not text: a multi-byte UTF-8 char may straddle two network chunks.
+        let mut buf: Vec<u8> = Vec::new();
         let mut ttft = None;
         let mut body = resp.bytes_stream();
         'stream: while let Some(chunk) = body.next().await {
-            buf.push_str(&String::from_utf8_lossy(&chunk?));
-            while let Some(nl) = buf.find('\n') {
-                let line: String = buf.drain(..=nl).collect();
+            buf.extend_from_slice(&chunk?);
+            while let Some(nl) = buf.iter().position(|b| *b == b'\n') {
+                let line = String::from_utf8_lossy(&buf.drain(..=nl).collect::<Vec<_>>()).into_owned();
                 let Some(data) = line.trim().strip_prefix("data:").map(str::trim) else { continue };
                 if data == "[DONE]" {
                     break 'stream;
@@ -507,7 +509,12 @@ mod tests {
             }
             let head = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n";
             s.write_all(head.as_bytes()).await.unwrap();
-            s.write_all(sse.as_bytes()).await.unwrap();
+            // Split inside the first multi-byte char so the client sees it across two chunks.
+            let cut = sse.char_indices().find(|(_, c)| c.len_utf8() > 1).map_or(0, |(i, _)| i + 1);
+            s.write_all(&sse.as_bytes()[..cut]).await.unwrap();
+            s.flush().await.unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+            s.write_all(&sse.as_bytes()[cut..]).await.unwrap();
             s.shutdown().await.unwrap();
             String::from_utf8(req).unwrap()
         });
@@ -519,6 +526,7 @@ mod tests {
         let sse = concat!(
             "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"look \"}}]}\n\n",
             "data: {\"choices\":[{\"delta\":{\"content\":\"Thought: open it\\nAction: \"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"type(content='Grüße')\\n\"}}]}\n\n",
             "data: {\"choices\":[{\"delta\":{\"content\":\"click(start_box='(100,50)')\"}}]}\n\n",
             "data: [DONE]\n\n",
         );
@@ -541,7 +549,8 @@ mod tests {
         let mut deltas = Vec::new();
         let out = brain.step(&ctx, &mut |d| deltas.push(d)).await.unwrap();
         assert_eq!(deltas.concat(), format!("look {}", out.raw));
-        assert_eq!(out.actions, vec![click(100, 50, Button::Left, 1)]);
+        assert_eq!(out.actions[1], click(100, 50, Button::Left, 1));
+        assert_eq!(out.actions[0], Action::TypeText { text: "Grüße".into() }); // UTF-8 intact across chunks
         assert_eq!(out.reasoning, "look\nopen it");
         assert_eq!(brain.coord_space(), CoordSpace::ImagePixels);
 

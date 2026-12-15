@@ -358,8 +358,7 @@ onEvent((e) => {
       const how = input ? (e.executed ? 'Executed' : 'Not executed') : '';
       const note = [how, e.note].filter(Boolean).join(': ');
       if (note) step.body.append(el('p', 'note', note));
-      if (e.action.tool === 'done') setStatus(step, 'Done', 'ok');
-      else if (input) setStatus(step, e.executed ? 'Executed' : 'Intended');
+      if (input) setStatus(step, e.executed ? 'Executed' : 'Intended');
       else if (e.action.tool === 'annotate') setStatus(step, 'Annotated');
       targets.push({ action: e.action, cls: e.executed ? 'hit' : 'dry' });
       renderTargets();

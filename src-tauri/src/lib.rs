@@ -180,6 +180,7 @@ impl App {
                 safety,
                 settle,
                 max_steps,
+                active: &me.active,
             };
             let res = match kind {
                 BrainKind::OpenaiCompat => {
@@ -188,6 +189,9 @@ impl App {
                 BrainKind::Acp => run_task(&AcpProvider, &ports, instruction, audio_wav, stages).await,
             };
             me.active.store(false, Ordering::SeqCst);
+            if me.abort.load(Ordering::SeqCst) {
+                return; // takeover already reported Paused
+            }
             if let Err(e) = res {
                 me.bus.error(format!("{e:#}"));
             }
@@ -254,6 +258,7 @@ impl App {
                     self.bus.emit(Event::Vad { speaking: true });
                     if self.cancel_task() {
                         self.bus.emit(Event::ToolResult { ok: false, message: "Interrupted by voice".into() });
+                        self.bus.state(self.rest_state());
                     }
                     partial(self, stt.accept(&audio));
                 }
@@ -466,24 +471,43 @@ fn setup(handle: &AppHandle) -> Result<()> {
         .build(handle)?;
 
     // Global hotkeys. Double-Esc is handled by the low-level hook, not a global shortcut.
+    // A hotkey taken by another app is reported, not fatal: the tray and Dev controls still work.
     let gs = handle.global_shortcut();
-    gs.on_shortcut(cfg.app.toggle_mode_hotkey.as_str(), |h, _, ev| {
-        if ev.state == ShortcutState::Pressed {
-            toggle_dev(h);
+    let report = |key: &str, r: Result<(), tauri_plugin_global_shortcut::Error>| {
+        if let Err(e) = r {
+            app.bus.error(format!("hotkey {key} unavailable: {e}"));
+            eprintln!("hotkey {key} unavailable: {e}");
         }
-    })?;
-    gs.on_shortcut(cfg.app.listen_hotkey.as_str(), |h, _, ev| {
-        if ev.state == ShortcutState::Pressed {
-            h.state::<Arc<App>>().toggle_listening();
-        }
-    })?;
-    if !cfg.app.pause_hotkey.eq_ignore_ascii_case("Escape+Escape") {
-        gs.on_shortcut(cfg.app.pause_hotkey.as_str(), |h, _, ev| {
+    };
+    let key = cfg.app.toggle_mode_hotkey.as_str();
+    report(
+        key,
+        gs.on_shortcut(key, |h, _, ev| {
             if ev.state == ShortcutState::Pressed {
-                let app = h.state::<Arc<App>>();
-                if app.abort.load(Ordering::SeqCst) { app.resume() } else { app.takeover("pause hotkey") }
+                toggle_dev(h);
             }
-        })?;
+        }),
+    );
+    let key = cfg.app.listen_hotkey.as_str();
+    report(
+        key,
+        gs.on_shortcut(key, |h, _, ev| {
+            if ev.state == ShortcutState::Pressed {
+                h.state::<Arc<App>>().toggle_listening();
+            }
+        }),
+    );
+    let key = cfg.app.pause_hotkey.as_str();
+    if !key.eq_ignore_ascii_case("Escape+Escape") {
+        report(
+            key,
+            gs.on_shortcut(key, |h, _, ev| {
+                if ev.state == ShortcutState::Pressed {
+                    let app = h.state::<Arc<App>>();
+                    if app.abort.load(Ordering::SeqCst) { app.resume() } else { app.takeover("pause hotkey") }
+                }
+            }),
+        );
     }
 
     // Physical takeover hooks: the hook callback only signals; the pause runs on the async runtime.

@@ -229,22 +229,22 @@ impl SttProvider for OpenaiWsStt {
 
     fn finish(&mut self) -> Result<Utterance> {
         self.connect()?;
-        let ws = self.ws.as_mut().expect("connected");
+        // Taking both out means every exit path, errors included, starts the next utterance clean.
+        let mut ws = self.ws.take().expect("connected");
+        let mut partial = std::mem::take(&mut self.partial);
         ws.send(Message::text(json!({ "type": "input_audio_buffer.commit", "final": true }).to_string()))?;
-        Self::set_read_timeout(ws, Duration::from_millis(100))?;
+        Self::set_read_timeout(&ws, Duration::from_millis(100))?;
         let deadline = Instant::now() + self.final_timeout;
         let mut text = None;
         while text.is_none() && Instant::now() < deadline {
-            match Self::read(ws)? {
+            match Self::read(&mut ws)? {
                 Some(WsEvent::Final(t)) => text = Some(t),
-                Some(WsEvent::Delta(d)) => self.partial.push_str(&d),
+                Some(WsEvent::Delta(d)) => partial.push_str(&d),
                 Some(WsEvent::Error(e)) => bail!("realtime STT error: {e}"),
                 _ => {}
             }
         }
         let _ = ws.close(None);
-        self.ws = None;
-        let partial = std::mem::take(&mut self.partial);
         let text = text.unwrap_or(partial); // timed out: keep what streamed in
         Ok(Utterance::Text { text: text.trim().to_string(), language: None })
     }

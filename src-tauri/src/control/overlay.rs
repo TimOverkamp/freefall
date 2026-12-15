@@ -30,9 +30,9 @@ mod win {
     pub fn style(window: &WebviewWindow, click_through: bool) -> Result<()> {
         // tauri and this crate share windows 0.62, so its HWND is ours.
         let hwnd = window.hwnd()?;
-        let mut ex = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+        let mut ex = WS_EX_TOOLWINDOW;
         if click_through {
-            ex |= WS_EX_LAYERED | WS_EX_TRANSPARENT;
+            ex |= WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE;
         }
         // SAFETY: hwnd is a live top-level window owned by this process.
         unsafe {

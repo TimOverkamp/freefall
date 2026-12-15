@@ -28,6 +28,7 @@
         "title": "Freefall",
         "width": 420,
         "height": 132,
+        "focus": false,
         "transparent": true,
         "decorations": false,
         "alwaysOnTop": true,

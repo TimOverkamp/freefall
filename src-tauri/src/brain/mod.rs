@@ -11,6 +11,7 @@ use crate::events::{AgentState, Bus, Event};
 use anyhow::{Result, bail};
 use std::future::Future;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
 
@@ -133,6 +134,8 @@ pub struct Ports<'a> {
     pub safety: Safety,
     pub settle: Duration,
     pub max_steps: u32,
+    /// Arms physical-mouse takeover; dropped while waiting for Confirm so the user can reach the pill.
+    pub active: &'a AtomicBool,
 }
 
 fn ms(since: Instant) -> u64 {
@@ -200,7 +203,10 @@ pub async fn run_task<B: BrainProvider>(
             if let Some(reason) = confirm_reason(&action, &out.reasoning, &ports.safety) {
                 bus.state(AgentState::Confirm);
                 bus.emit(Event::Confirm { reason: reason.clone(), action: action.clone() });
-                if !ports.confirm.ask().await {
+                ports.active.store(false, Ordering::SeqCst);
+                let approved = ports.confirm.ask().await;
+                ports.active.store(true, Ordering::SeqCst);
+                if !approved {
                     bus.emit(Event::ToolResult { ok: false, message: format!("Cancelled: {reason}") });
                     return Ok(());
                 }
@@ -250,7 +256,6 @@ mod tests {
     use crate::control::tools::tests::Recorder;
     use crate::control::tools::{Button, Shape};
     use std::sync::Arc;
-    use std::sync::atomic::AtomicBool;
 
     fn frame() -> Encoded {
         Encoded { jpeg: vec![], width: 1000, height: 500, screen_w: 2000, screen_h: 1000, origin: (0, 0) }
@@ -302,6 +307,7 @@ mod tests {
         exec: Mutex<ToolExecutor>,
         confirm: Arc<ConfirmSlot>,
         safety: Safety,
+        active: Arc<AtomicBool>,
     }
 
     impl Harness {
@@ -309,7 +315,8 @@ mod tests {
             let rec = Recorder::default();
             let exec = Mutex::new(ToolExecutor::new(Box::new(rec.clone()), Arc::new(AtomicBool::new(false))));
             let safety = Config::parse(EXAMPLE).unwrap().safety;
-            Self { bus: Bus::new(), rec, exec, confirm: Arc::new(ConfirmSlot::default()), safety }
+            let active = Arc::new(AtomicBool::new(true));
+            Self { bus: Bus::new(), rec, exec, confirm: Arc::new(ConfirmSlot::default()), safety, active }
         }
 
         async fn run(&self, steps: Vec<StepOutput>) -> (Result<()>, Vec<String>) {
@@ -324,6 +331,7 @@ mod tests {
                 safety: self.safety.clone(),
                 settle: Duration::from_millis(1),
                 max_steps: 3,
+                active: &self.active,
             };
             let res = run_task(&Scripted(Mutex::new(steps)), &ports, "do it".into(), None, vec![]).await;
             (res, self.rec.0.lock().unwrap().clone())
@@ -363,12 +371,14 @@ mod tests {
     #[tokio::test]
     async fn risky_action_waits_for_confirm_and_cancel_stops() {
         let h = Harness::new();
-        let confirm = h.confirm.clone();
+        let (confirm, active) = (h.confirm.clone(), h.active.clone());
         let mut rx = h.bus.subscribe();
         let answer = tokio::spawn(async move {
             while let Ok(e) = rx.recv().await {
                 if let Event::Confirm { reason, .. } = e {
                     assert!(reason.contains("delete"));
+                    // The user must be able to reach the pill without triggering mouse takeover.
+                    assert!(!active.load(Ordering::SeqCst));
                     assert!(confirm.answer(false));
                     return;
                 }

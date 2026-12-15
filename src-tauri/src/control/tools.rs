@@ -22,9 +22,10 @@ pub struct Rect {
     pub h: i32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Button {
+    #[default]
     Left,
     Right,
     Middle,
@@ -39,10 +40,13 @@ pub enum Action {
         bounds: Rect,
         label: String,
     },
+    /// Small models often omit `button` / `count`; they default to a single left click.
     Click {
         x: i32,
         y: i32,
+        #[serde(default)]
         button: Button,
+        #[serde(default = "one")]
         count: u8,
     },
     TypeText {
@@ -69,6 +73,10 @@ pub enum Action {
     Done {
         summary: String,
     },
+}
+
+fn one() -> u8 {
+    1
 }
 
 impl Action {
@@ -224,5 +232,6 @@ pub(crate) mod tests {
         assert_eq!(keys, ["ctrl", "enter", "escape", "win", "pagedown", "c"]);
         let json = serde_json::to_string(&click()).unwrap();
         assert_eq!(json, r#"{"tool":"click","x":10,"y":20,"button":"left","count":1}"#);
+        assert_eq!(serde_json::from_str::<Action>(r#"{"tool":"click","x":10,"y":20}"#).unwrap(), click());
     }
 }
