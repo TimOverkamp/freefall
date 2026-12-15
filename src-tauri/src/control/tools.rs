@@ -34,16 +34,41 @@ pub enum Button {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "tool", rename_all = "snake_case")]
 pub enum Action {
-    Annotate { shape: Shape, bounds: Rect, label: String },
-    Click { x: i32, y: i32, button: Button, count: u8 },
-    TypeText { text: String },
+    Annotate {
+        shape: Shape,
+        bounds: Rect,
+        label: String,
+    },
+    Click {
+        x: i32,
+        y: i32,
+        button: Button,
+        count: u8,
+    },
+    TypeText {
+        text: String,
+    },
     /// `dy > 0` scrolls down, `dx > 0` scrolls right, in wheel notches.
-    Scroll { x: i32, y: i32, dx: i32, dy: i32 },
+    Scroll {
+        x: i32,
+        y: i32,
+        dx: i32,
+        dy: i32,
+    },
     /// Canonical key names, see [`canonical_key`].
-    Hotkey { keys: Vec<String> },
-    Wait { ms: u64 },
-    AskConfirm { reason: String, pending_action: Box<Action> },
-    Done { summary: String },
+    Hotkey {
+        keys: Vec<String>,
+    },
+    Wait {
+        ms: u64,
+    },
+    AskConfirm {
+        reason: String,
+        pending_action: Box<Action>,
+    },
+    Done {
+        summary: String,
+    },
 }
 
 impl Action {
@@ -61,7 +86,9 @@ impl Action {
             Action::Scroll { x, y, dx, dy } => format!("scroll ({dx}, {dy}) at ({x}, {y})"),
             Action::Hotkey { keys } => format!("press {}", keys.join("+")),
             Action::Wait { ms } => format!("wait {ms} ms"),
-            Action::AskConfirm { reason, pending_action } => format!("confirm: {reason} ({})", pending_action.describe()),
+            Action::AskConfirm { reason, pending_action } => {
+                format!("confirm: {reason} ({})", pending_action.describe())
+            }
             Action::Done { summary } => format!("done: {summary}"),
         }
     }
