@@ -37,23 +37,54 @@ mod win {
     use std::sync::atomic::{AtomicIsize, Ordering};
     use tauri::WebviewWindow;
     use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
     use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
     use windows::Win32::UI::WindowsAndMessaging::{
-        EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GetMessageW, GetWindowLongPtrW, IsWindow, MSG, SetForegroundWindow,
+        EVENT_SYSTEM_FOREGROUND, GW_HWNDNEXT, GWL_EXSTYLE, GetForegroundWindow, GetMessageW, GetTopWindow, GetWindow,
+        GetWindowLongPtrW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, MSG, SetForegroundWindow,
         SetWindowDisplayAffinity, SetWindowLongPtrW, WDA_EXCLUDEFROMCAPTURE, WINEVENT_OUTOFCONTEXT,
-        WINEVENT_SKIPOWNPROCESS, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+        WINEVENT_SKIPOWNPROCESS, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
     };
 
-    /// Last foreground HWND of another process (0 = none yet).
+    /// Last foreground app window of another process (0 = none yet).
     static LAST_FOREGROUND: AtomicIsize = AtomicIsize::new(0);
 
+    /// A visible, restored, non-tool, uncloaked window of another process: something the user types into.
+    /// Excludes the taskbar (tool window) and dismissed Start/Search/Alt-Tab surfaces (cloaked).
+    fn is_app_window(h: HWND) -> bool {
+        // SAFETY: read-only user32/dwmapi queries; an invalid handle just yields false/errors.
+        unsafe {
+            let mut pid = 0;
+            GetWindowThreadProcessId(h, Some(&mut pid));
+            let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+            let mut cloaked = 0u32;
+            let is_cloaked =
+                DwmGetWindowAttribute(h, DWMWA_CLOAKED, (&raw mut cloaked).cast(), size_of::<u32>() as u32).is_ok()
+                    && cloaked != 0;
+            pid != 0
+                && pid != std::process::id()
+                && IsWindowVisible(h).as_bool()
+                && !IsIconic(h).as_bool()
+                && ex & WS_EX_TOOLWINDOW.0 as isize == 0
+                && !is_cloaked
+        }
+    }
+
+    fn remember(h: HWND) {
+        if is_app_window(h) {
+            LAST_FOREGROUND.store(h.0 as isize, Ordering::Relaxed);
+        }
+    }
+
     unsafe extern "system" fn on_foreground(_: HWINEVENTHOOK, _: u32, hwnd: HWND, _: i32, _: i32, _: u32, _: u32) {
-        LAST_FOREGROUND.store(hwnd.0 as isize, Ordering::Relaxed);
+        remember(hwnd);
     }
 
     pub fn track_foreground() {
+        // SAFETY: plain query; seeds the target for a submit before any app switch.
+        remember(unsafe { GetForegroundWindow() });
         std::thread::spawn(|| {
-            // SAFETY: out-of-context hook delivered to this thread's message loop; the proc only stores an integer.
+            // SAFETY: out-of-context hook delivered to this thread's message loop.
             unsafe {
                 let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
                 let hook = SetWinEventHook(
@@ -74,12 +105,24 @@ mod win {
         });
     }
 
+    /// The tracked window if it still qualifies, else the highest non-topmost app window in z-order.
     pub fn restore_focus() {
-        let hwnd = HWND(LAST_FOREGROUND.load(Ordering::Relaxed) as *mut _);
-        // SAFETY: IsWindow guards a stale handle; SetForegroundWindow is allowed while we are foreground.
+        let last = HWND(LAST_FOREGROUND.load(Ordering::Relaxed) as *mut _);
+        // SAFETY: handles are checked by is_app_window; SetForegroundWindow is allowed while we are foreground.
         unsafe {
-            if !hwnd.is_invalid() && IsWindow(Some(hwnd)).as_bool() {
-                let _ = SetForegroundWindow(hwnd);
+            let mut target = is_app_window(last).then_some(last);
+            let mut next = GetTopWindow(None).ok();
+            while target.is_none()
+                && let Some(h) = next
+            {
+                let topmost = GetWindowLongPtrW(h, GWL_EXSTYLE) & WS_EX_TOPMOST.0 as isize != 0;
+                if !topmost && is_app_window(h) {
+                    target = Some(h);
+                }
+                next = GetWindow(h, GW_HWNDNEXT).ok();
+            }
+            if let Some(h) = target {
+                let _ = SetForegroundWindow(h);
             }
         }
     }
