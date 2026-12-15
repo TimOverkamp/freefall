@@ -444,6 +444,7 @@ fn setup(handle: &AppHandle) -> Result<()> {
         }
     });
 
+    control::overlay::track_foreground();
     if let Err(e) = place_windows(handle) {
         eprintln!("overlay setup failed: {e:#}");
     }

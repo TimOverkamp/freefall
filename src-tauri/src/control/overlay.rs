@@ -18,6 +18,12 @@ pub fn style_overlay(window: &WebviewWindow, click_through: bool) -> Result<()> 
     }
 }
 
+/// Starts remembering the last foreground window owned by another process.
+pub fn track_foreground() {
+    #[cfg(windows)]
+    win::track_foreground();
+}
+
 /// Hands keyboard focus back to the app the user was in before clicking the pill or Dev window,
 /// so the agent's keystrokes land there instead of in Freefall's own input box.
 pub fn restore_focus() {
@@ -28,29 +34,52 @@ pub fn restore_focus() {
 #[cfg(windows)]
 mod win {
     use anyhow::Result;
+    use std::sync::atomic::{AtomicIsize, Ordering};
     use tauri::WebviewWindow;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
     use windows::Win32::UI::WindowsAndMessaging::{
-        GW_HWNDNEXT, GWL_EXSTYLE, GetTopWindow, GetWindow, GetWindowLongPtrW, GetWindowThreadProcessId, IsIconic,
-        IsWindowVisible, SetForegroundWindow, SetWindowDisplayAffinity, SetWindowLongPtrW, WDA_EXCLUDEFROMCAPTURE,
-        WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+        EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GetMessageW, GetWindowLongPtrW, IsWindow, MSG, SetForegroundWindow,
+        SetWindowDisplayAffinity, SetWindowLongPtrW, WDA_EXCLUDEFROMCAPTURE, WINEVENT_OUTOFCONTEXT,
+        WINEVENT_SKIPOWNPROCESS, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
     };
 
-    /// Activates the topmost visible, non-minimized, non-tool window of another process.
-    /// Z-order follows activation order, so that is the app the user just left.
-    pub fn restore_focus() {
-        let me = std::process::id();
-        // SAFETY: plain user32 queries on window handles; a stale handle just fails the call.
-        unsafe {
-            let mut next = GetTopWindow(None).ok();
-            while let Some(h) = next {
-                let mut pid = 0;
-                GetWindowThreadProcessId(h, Some(&mut pid));
-                let tool = GetWindowLongPtrW(h, GWL_EXSTYLE) & WS_EX_TOOLWINDOW.0 as isize != 0;
-                if pid != me && !tool && IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() {
-                    let _ = SetForegroundWindow(h); // allowed: we are the foreground process right now
-                    return;
+    /// Last foreground HWND of another process (0 = none yet).
+    static LAST_FOREGROUND: AtomicIsize = AtomicIsize::new(0);
+
+    unsafe extern "system" fn on_foreground(_: HWINEVENTHOOK, _: u32, hwnd: HWND, _: i32, _: i32, _: u32, _: u32) {
+        LAST_FOREGROUND.store(hwnd.0 as isize, Ordering::Relaxed);
+    }
+
+    pub fn track_foreground() {
+        std::thread::spawn(|| {
+            // SAFETY: out-of-context hook delivered to this thread's message loop; the proc only stores an integer.
+            unsafe {
+                let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+                let hook = SetWinEventHook(
+                    EVENT_SYSTEM_FOREGROUND,
+                    EVENT_SYSTEM_FOREGROUND,
+                    None,
+                    Some(on_foreground),
+                    0,
+                    0,
+                    flags,
+                );
+                if hook.is_invalid() {
+                    return eprintln!("foreground tracking unavailable");
                 }
-                next = GetWindow(h, GW_HWNDNEXT).ok();
+                let mut msg = MSG::default();
+                while GetMessageW(&mut msg, None, 0, 0).0 > 0 {}
+            }
+        });
+    }
+
+    pub fn restore_focus() {
+        let hwnd = HWND(LAST_FOREGROUND.load(Ordering::Relaxed) as *mut _);
+        // SAFETY: IsWindow guards a stale handle; SetForegroundWindow is allowed while we are foreground.
+        unsafe {
+            if !hwnd.is_invalid() && IsWindow(Some(hwnd)).as_bool() {
+                let _ = SetForegroundWindow(hwnd);
             }
         }
     }
