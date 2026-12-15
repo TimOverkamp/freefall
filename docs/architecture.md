@@ -7,7 +7,7 @@ Freefall separates real-time desktop work (capture, input hooks, overlay renderi
 ```text
 freefall/
 ├── Cargo.toml                   # Workspace (single member: src-tauri)
-├── package.json                 # Bun scripts: Tauri CLI + TypeScript (JSDoc type-check only, no bundler)
+├── package.json                 # Bun scripts (verify / fix), Tauri CLI; no bundler, JSDoc types via bun check
 ├── config.example.toml          # Also the built-in defaults when no config.toml exists
 ├── assets/                      # Banner, logo mark, mono tray glyph
 ├── src-tauri/

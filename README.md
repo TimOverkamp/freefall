@@ -73,15 +73,13 @@ Default hotkeys: `Ctrl+Space` toggles listening, `Ctrl+Shift+D` toggles the Dev 
 ## Test
 
 ```bash
-cargo test                                               # Rust unit + mock-server contract tests
-cargo clippy --all-targets -- -D warnings
-cargo fmt --all -- --check
-bun run check && bun run test                            # JSDoc type-check (tsc) + frontend helper tests
+bun run verify    # bun check (JSDoc types), bun fmt --check, bun test, cargo fmt --check, clippy -D warnings, cargo test
+bun run fix       # bun fmt + cargo fmt
 rustup target add x86_64-pc-windows-msvc
 cargo clippy --target x86_64-pc-windows-msvc -- -D warnings   # type-checks the Win32 code from Linux/macOS
 ```
 
-CI (`.github/workflows/ci.yml`) runs these on Ubuntu, and runs clippy, tests and a full release build on `windows-latest`.
+`bun fmt` (configured in `bunfig.toml`) formats the frontend, JSON and YAML; Markdown and TOML stay hand-formatted (`.prettierignore`), and Rust uses `rustfmt`. CI (`.github/workflows/ci.yml`) runs `bun run verify` on Ubuntu and clippy, tests and a full release build on `windows-latest`.
 
 ### Verification Status
 

@@ -6,12 +6,13 @@
     "tauri": "tauri",
     "dev": "tauri dev",
     "build": "tauri build",
-    "check": "tsc -p jsconfig.json",
-    "test": "bun test"
+    "check": "bun check -p jsconfig.json",
+    "test": "bun test",
+    "verify": "bun check -p jsconfig.json && bun fmt --check && bun test && cargo fmt --all -- --check && cargo clippy --all-targets -- -D warnings && cargo test",
+    "fix": "bun fmt && cargo fmt --all"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "2.13.1",
-    "typescript": "5.9.3"
+    "@tauri-apps/cli": "2.13.1"
   },
   "license": "MIT"
 }
