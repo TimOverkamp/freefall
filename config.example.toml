@@ -15,8 +15,15 @@ max_width = 1280                  # Downscale overview frames sent to the vision
 settle_delay_ms = 220             # Wait after an action before verifying the screen
 use_uia_tree = true               # Include foreground Windows UI Automation bounds
 
+[audio]
+# Silero VAD model (download silero_vad.onnx from the sherpa-onnx releases page).
+vad_model = "./models/silero_vad.onnx"
+vad_threshold = 0.5
+min_silence_ms = 500              # Silence that ends an utterance
+
 [stt]
-# Options: "sherpa_onnx" | "openai_ws" | "direct_audio"
+# Options: "sherpa_onnx" | "openai_ws" | "direct_audio" (sends the raw utterance to the
+# active brain profile; use with a native-audio model such as gemma4_e4b)
 provider = "sherpa_onnx"
 language = "auto"
 
@@ -35,24 +42,28 @@ model = "voxtral-mini-4b-realtime"
 # Options: "openai_compat" | "acp" (planned)
 provider = "openai_compat"
 active_profile = "fara"
+max_steps = 20                    # Hard stop for one multi-step task
 
 [brain.profiles.fara]
 endpoint = "http://127.0.0.1:11434/v1"
 model = "fara1.5:9b"
 api_key = "local"
 role = "cua"                      # Vision-to-coordinate desktop control
+adapter = "fara"                  # Prompt/parser: "fara" | "ui_tars" | "gemma"
 
 [brain.profiles.ui_tars]
 endpoint = "http://127.0.0.1:8080/v1"
 model = "ui-tars-1.5-7b"
 api_key = "local"
 role = "cua"
+adapter = "ui_tars"
 
 [brain.profiles.gemma4_e4b]
 endpoint = "http://127.0.0.1:11434/v1"
 model = "gemma4:e4b"
 api_key = "local"
 role = "multimodal_audio"         # Optional native audio + vision path
+adapter = "gemma"
 
 # Future Agent Client Protocol (ACP) slot — not yet implemented in MVP.
 # [brain.acp]

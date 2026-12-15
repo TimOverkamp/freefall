@@ -1,0 +1,6 @@
+[workspace]
+members = ["src-tauri"]
+resolver = "3"
+
+[profile.dev.package."*"]
+opt-level = 2 # image encode/diff are unusable unoptimized

@@ -15,3 +15,6 @@ traces/
 Thumbs.db
 .vscode/
 .idea/
+
+# Tauri generated schemas
+src-tauri/gen/
