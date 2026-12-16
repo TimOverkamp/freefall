@@ -52,6 +52,7 @@ function render() {
   }
   textEl.textContent = tail(text, MAX_CHARS);
   textEl.className = tone;
+  pill.dataset.tone = tone;
 }
 
 onEvent((e) => {

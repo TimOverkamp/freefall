@@ -30,7 +30,7 @@ Avoid all-caps eyebrow labels, middle-dot meta chains, and decorative monospaced
 |---|---|---|
 | `Stratosphere` | `#0B1220` | Deepest canvas background (Dev mode base, banner zenith) |
 | `Twilight` | `#121C2E` | Docked panes, sidebars, secondary surfaces |
-| `Cloud Deck` | `#1C2A40` | Raised cards and frosted Live Pill base (`rgba(28, 42, 64, 0.78)` + blur) |
+| `Cloud Deck` | `#1C2A40` | Raised cards and the Live Pill glass tint |
 | `Cirrus Mist` | `#DCE7F4` | Primary text and crisp icon strokes (~13:1 contrast on `#0B1220`) |
 | `Haze` | `#8DA2BE` | Secondary descriptions and muted timestamps (~6.3:1 on `#0B1220`) |
 | `Horizon` | `#7CC4FA` | Primary accent: listening indicator, annotation rings, active focus |
@@ -47,8 +47,8 @@ Avoid all-caps eyebrow labels, middle-dot meta chains, and decorative monospaced
 
 - Panel border: `1px solid rgba(220, 231, 244, 0.12)`
 - Active annotation ring: `1.8px solid rgba(124, 196, 250, 0.85)` with soft dashed outer frame (`rgba(124, 196, 250, 0.32)`)
-- Frosted Live Pill: `rgba(24, 42, 69, 0.84)` + `backdrop-filter: blur(18px)` + `1px solid rgba(220, 231, 244, 0.18)`
-- Radius hierarchy: `21 px` (Live Pill), `14–16 px` (windows, panels), `8–10 px` (inputs, buttons, code chips)
+- Glass Live Pill: the window itself is the glass. Windows draws the acrylic blur, the native rounded corners and the shadow; CSS adds a light `Cloud Deck` tint (`rgba(28, 42, 64, 0.34)` → `rgba(11, 18, 32, 0.5)`) and a 1px horizon line along the top edge in the current state colour (`Horizon` listening/acting, `Sunbreak` confirm/paused, `Storm` error).
+- Radius hierarchy: OS window corners (Live Pill), `14–16 px` (windows, panels), `8–10 px` (inputs, buttons, code chips)
 
 ## Motion
 

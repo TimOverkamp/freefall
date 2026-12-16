@@ -35,7 +35,9 @@
         "alwaysOnTop": true,
         "skipTaskbar": true,
         "resizable": false,
-        "shadow": false,
+        "shadow": true,
+        "theme": "Dark",
+        "windowEffects": { "effects": ["acrylic"] },
         "visible": false
       },
       {

@@ -14,10 +14,6 @@
   --hairline-strong: rgba(220, 231, 244, 0.18);
   --ring-stroke: rgba(124, 196, 250, 0.85);
   --ring-frame: rgba(124, 196, 250, 0.32);
-  --glass: rgba(24, 42, 69, 0.84);
-  --glass-blur: blur(18px);
-
-  --radius-pill: 21px;
   --radius-panel: 14px;
   --radius-control: 8px;
 
