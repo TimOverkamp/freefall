@@ -16,9 +16,9 @@ const mic = /** @type {HTMLButtonElement} */ ($('mic'));
 const tauriWindow = window.__TAURI__.window;
 const win = tauriWindow.getCurrentWindow();
 
-const MAX_CHARS = 64; // one line at 13px in the bar; CSS ellipsis covers the rest
-const BAR_H = 48; // collapsed window height (tauri.conf.json)
-const OPEN_H = 90; // bar + input or Confirm row
+const MAX_CHARS = 48; // one line at 13px in the bar; CSS ellipsis covers the rest
+const BAR_H = 38; // collapsed window height (tauri.conf.json)
+const OPEN_H = 74; // bar + input or Confirm row
 
 let state = /** @type {AgentState} */ ('idle');
 let agentText = '';
