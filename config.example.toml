@@ -19,7 +19,7 @@ use_uia_tree = true               # Include foreground Windows UI Automation bou
 # Silero VAD model (download silero_vad.onnx from the sherpa-onnx releases page).
 vad_model = "./models/silero_vad.onnx"
 vad_threshold = 0.5
-min_silence_ms = 500              # Silence that ends an utterance
+min_silence_ms = 800              # Silence that ends an utterance (shorter splits sentences at pauses)
 
 [stt]
 # Options: "sherpa_onnx" | "openai_ws" | "direct_audio" (sends the raw utterance to the
@@ -32,6 +32,10 @@ language = "auto"
 model_dir = "./models/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11"
 num_threads = 8
 chunk_ms = 560
+# Second pass: an offline transducer re-transcribes each finished sentence for the final text
+# (more accurate, adds punctuation). The streaming model above still drives live partials.
+# Leave empty to use the streaming result as the final transcript.
+final_model_dir = "./models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"
 
 [stt.openai_ws]
 # Optional streaming transcription endpoint (e.g. llama-server with Voxtral Realtime)
