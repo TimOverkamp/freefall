@@ -4,7 +4,7 @@ pub mod acp;
 pub mod openai_compat;
 
 use crate::capture::dxgi::Encoded;
-use crate::capture::uia::PointMap;
+use crate::capture::uia::{self, Node};
 use crate::config::Safety;
 use crate::control::safety::confirm_reason;
 use crate::control::tools::{Action, Rect, ToolExecutor};
@@ -144,7 +144,7 @@ pub struct Ports<'a> {
     /// Latest frame for the model. `force = false` returns `None` when the diff gate says unchanged.
     pub grab: &'a (dyn Fn(bool) -> Option<Encoded> + Send + Sync),
     /// UIA outline with bounds mapped through the given desktop px → model coordinates fn.
-    pub uia: &'a (dyn Fn(&PointMap<'_>) -> Option<String> + Send + Sync),
+    pub uia: &'a (dyn Fn() -> Option<Vec<Node>> + Send + Sync),
     pub confirm: &'a ConfirmSlot,
     pub safety: Safety,
     pub settle: Duration,
@@ -173,7 +173,10 @@ pub async fn run_task<B: BrainProvider>(
         let t = Instant::now();
         let frame = (ports.grab)(true);
         let space = brain.coord_space();
-        let uia = (ports.uia)(&|x, y| frame.as_ref().map_or((x, y), |f| to_model(f, space, x, y)));
+        let nodes = (ports.uia)();
+        let uia = nodes
+            .as_deref()
+            .map(|n| uia::outline(n, &|x, y| frame.as_ref().map_or((x, y), |f| to_model(f, space, x, y))));
         if let Some(tree) = &uia {
             bus.emit(Event::Uia { tree: tree.clone() });
         }
@@ -200,6 +203,17 @@ pub async fn run_task<B: BrainProvider>(
             bus.emit(Event::AgentText { delta: out.text.clone() });
         }
         let actions = normalize(out.actions, brain.coord_space(), frame.as_ref())?;
+        // Near misses next to a real control land on it (UIA bounds are exact, model points are not).
+        let actions: Vec<Action> = actions
+            .into_iter()
+            .map(|a| match (a, nodes.as_deref()) {
+                (Action::Click { x, y, button, count }, Some(n)) => {
+                    let (x, y) = uia::snap(n, x, y).unwrap_or((x, y));
+                    Action::Click { x, y, button, count }
+                }
+                (a, _) => a,
+            })
+            .collect();
 
         let t = Instant::now();
         let mut progressed = false;
@@ -340,7 +354,7 @@ mod tests {
 
         async fn run(&self, steps: Vec<StepOutput>) -> (Result<()>, Vec<String>) {
             let grab = |_: bool| Some(frame());
-            let uia = |_: &PointMap<'_>| None;
+            let uia = || None;
             let ports = Ports {
                 bus: &self.bus,
                 exec: &self.exec,

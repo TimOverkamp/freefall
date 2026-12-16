@@ -178,9 +178,7 @@ impl App {
                 )
             };
             let grab = |force| me.grab(force);
-            let uia = |map: &capture::uia::PointMap<'_>| {
-                if use_uia { capture::uia::snapshot(map).unwrap_or(None) } else { None }
-            };
+            let uia = || if use_uia { capture::uia::snapshot().unwrap_or(None) } else { None };
             let ports = Ports {
                 bus: &me.bus,
                 exec: &me.exec,
