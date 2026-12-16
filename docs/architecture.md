@@ -104,6 +104,6 @@ Because general coding agents are not dedicated GUI coordinate grounders, exposi
 ## Safety Model
 
 - **Overlay isolation:** `WDA_EXCLUDEFROMCAPTURE` hides Freefall's own highlights and pill from DXGI capture so the model always sees the clean desktop.
-- **Physical override:** Low-level Windows hooks ignore synthetic `SendInput` events and immediately pause the active loop on deliberate physical mouse movement (`> physical_mouse_abort_px`) or double-`Esc`.
+- **Physical override:** Low-level Windows hooks ignore synthetic `SendInput` events and immediately pause the active loop on double-`Esc`, and optionally on physical mouse movement (`physical_mouse_abort_px > 0`, off by default).
 - **Dry-run & Guide-only:** Dev mode can disable `SendInput` entirely while still drawing intended click targets so grounding can be verified safely.
 - **Risky action gates:** Destructive or irreversible actions pause execution until explicitly confirmed in the Live Pill.

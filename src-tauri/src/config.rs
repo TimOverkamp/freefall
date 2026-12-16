@@ -179,7 +179,7 @@ mod tests {
     fn example_parses_with_expected_defaults() {
         let c = Config::parse(EXAMPLE).unwrap();
         assert_eq!(c.app.default_mode, Mode::Dev);
-        assert_eq!(c.app.physical_mouse_abort_px, 32);
+        assert_eq!(c.app.physical_mouse_abort_px, 0);
         assert_eq!(c.stt.provider, SttKind::SherpaOnnx);
         assert_eq!(c.brain.active_profile, "fara");
         assert_eq!(c.brain.profiles.len(), 3);

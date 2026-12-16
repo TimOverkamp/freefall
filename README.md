@@ -31,7 +31,7 @@ The five milestones from [`docs/mvp-plan.md`](docs/mvp-plan.md) are all implemen
 | Milestone | Implementation |
 |---|---|
 | **1. Shell & Overlay** | Tauri v2 app with a tray menu and global hotkeys (toggle Dev, toggle listening, optional pause hotkey). It has three windows: a click-through overlay, the Live Pill, and the Dev inspector. All three share one vanilla-JS frontend themed by `src/theme.css`. |
-| **2. Capture & Safety** | DXGI Desktop Duplication fills a small ring buffer, and a pixel-diff gate decides which frames reach the model. JPEG frames are downscaled to multiples of 28 px. The optional UI Automation tree goes with them. `SendInput` runs through one `ToolExecutor` that supports dry-run and guide-only. `WH_MOUSE_LL` / `WH_KEYBOARD_LL` hooks pause on physical mouse travel or double-`Esc` and ignore Freefall's own injected events. |
+| **2. Capture & Safety** | DXGI Desktop Duplication fills a small ring buffer, and a pixel-diff gate decides which frames reach the model. JPEG frames are downscaled to the active model's patch grid (32 px for Fara1.5, 28 px for UI-TARS). The optional UI Automation tree goes with them. `SendInput` runs through one `ToolExecutor` that supports dry-run and guide-only. `WH_MOUSE_LL` / `WH_KEYBOARD_LL` hooks pause on double-`Esc` (and, if `physical_mouse_abort_px` is set, on physical mouse travel) and ignore Freefall's own injected events. |
 | **3. Voice Input** | WASAPI capture at 16 kHz mono feeds the Silero VAD segmenter, which keeps a short pre-roll and gives the barge-in signal. `SttProvider` has three backends: `sherpa_onnx` (in-process streaming transducer), `openai_ws` (realtime WebSocket), and `direct_audio` (sends the WAV to a native-audio brain). |
 | **4. Brain Loop** | `BrainProvider` streams from OpenAI-compatible `/v1/chat/completions` endpoints. Prompt/parser adapters cover `Fara1.5-9B` (`<tool_call>` JSON), `UI-TARS-1.5-7B` (`Action:` calls) and `Gemma 4 E4B` (JSON, 0–1000 coordinates). Every adapter's output becomes one action enum in desktop pixels. Reasoning streams and the per-step waterfall (`VAD → STT → Capture → TTFT → Decode → Act → Settle`) go to the Dev trace. |
 | **5. Confirm Gates & Polish** | Risky actions wait for Confirm in the Live Pill. A gate fires on `risky_keywords` in the action or the model's reasoning, on elevated-shell hotkeys, on `ask_confirm`, or on every click when `confirm_all_clicks` is set. Barge-in cancels the running step. Session traces export as JSONL to `traces/`. `TtsProvider` (`noop`) and `brain/acp.rs` are reserved v2 slots. |
@@ -68,7 +68,7 @@ ollama pull gemma4:e4b                               # optional: native audio + 
 
 Any OpenAI-compatible `http://localhost:<port>/v1` server works, including `llama-server`, vLLM, LM Studio, or a local model-swap proxy. Each brain profile names its `adapter` (`fara`, `ui_tars`, or `gemma`). Full setup is in [`docs/setup.md`](docs/setup.md).
 
-Default hotkeys: `Ctrl+Space` toggles listening, `Ctrl+Shift+D` toggles the Dev inspector, and pressing `Esc` twice or moving the mouse more than 32 px pauses control. Use **Resume** in the tray or the Dev inspector to continue.
+Default hotkeys: `Ctrl+Space` toggles listening, `Ctrl+Shift+D` toggles the Dev inspector, and pressing `Esc` twice pauses control. Pausing on physical mouse movement is off by default (`app.physical_mouse_abort_px`). Use **Resume** in the tray or the Dev inspector to continue.
 
 ## Test
 

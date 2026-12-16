@@ -126,8 +126,9 @@ mod win {
         static STATE: RefCell<Option<HookState>> = const { RefCell::new(None) };
     }
 
-    /// Installs `WH_MOUSE_LL` / `WH_KEYBOARD_LL` on a dedicated message-loop thread.
-    /// `active` gates mouse takeover (only while the agent controls input); double-Esc always fires.
+    /// Installs `WH_KEYBOARD_LL` (and `WH_MOUSE_LL` unless `threshold_px` is 0) on a dedicated
+    /// message-loop thread. `active` gates mouse takeover (only while the agent controls input);
+    /// double-Esc always fires.
     pub fn install_hooks(
         threshold_px: u32,
         active: Arc<AtomicBool>,
@@ -140,7 +141,9 @@ mod win {
             // SAFETY: the procs are 'static fns; hooks die with this thread, which never returns while hooked.
             let installed = unsafe {
                 GetModuleHandleW(None).and_then(|module| {
-                    SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), Some(module.into()), 0)?;
+                    if threshold_px > 0 {
+                        SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), Some(module.into()), 0)?;
+                    }
                     SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), Some(module.into()), 0)
                 })
             };

@@ -5,7 +5,7 @@ default_mode = "dev"              # "prod" (minimal overlay) or "dev" (full insp
 toggle_mode_hotkey = "Ctrl+Shift+D"
 listen_hotkey = "Ctrl+Space"
 pause_hotkey = "Escape+Escape"
-physical_mouse_abort_px = 32      # Moving your mouse pauses active control immediately
+physical_mouse_abort_px = 0       # > 0: moving the mouse that many px pauses active control (0 = off)
 
 [capture]
 monitor = "primary"
