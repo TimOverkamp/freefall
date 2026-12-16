@@ -157,6 +157,19 @@ impl App {
         Some(encoded)
     }
 
+    /// Native-resolution crop (a third of the monitor each way) of the latest frame around a
+    /// desktop point, encoded for the active model.
+    fn zoom(&self, x: i32, y: i32) -> Option<Encoded> {
+        let (max_width, patch) = {
+            let c = self.cfg.lock().unwrap();
+            (c.capture.max_width, c.active_profile().adapter.patch())
+        };
+        let frame = self.ring.lock().unwrap().latest()?;
+        let (w, h) = (frame.width / 3, frame.height / 3);
+        let part = dxgi::crop(&frame, x - w as i32 / 2, y - h as i32 / 2, w, h);
+        dxgi::encode(&part, max_width, patch).ok()
+    }
+
     /// Replaces any running task with a new one for `instruction` (or a raw audio utterance).
     fn start_task(self: &Arc<Self>, instruction: String, audio_wav: Option<Vec<u8>>, stages: Vec<(String, u64)>) {
         self.cancel_task();
@@ -167,7 +180,7 @@ impl App {
         let me = self.clone();
         let handle = tauri::async_runtime::spawn(async move {
             me.active.store(true, Ordering::SeqCst);
-            let (kind, profile, safety, settle, max_steps, use_uia) = {
+            let (kind, profile, safety, settle, max_steps, use_uia, zoom_refine) = {
                 let c = me.cfg.lock().unwrap();
                 let settle = Duration::from_millis(c.capture.settle_delay_ms);
                 (
@@ -177,15 +190,18 @@ impl App {
                     settle,
                     c.brain.max_steps,
                     c.capture.use_uia_tree,
+                    c.capture.zoom_refine,
                 )
             };
             let grab = |force| me.grab(force);
             let uia = || if use_uia { capture::uia::snapshot().unwrap_or(None) } else { None };
+            let zoom = |x: i32, y: i32| if zoom_refine { me.zoom(x, y) } else { None };
             let ports = Ports {
                 bus: &me.bus,
                 exec: &me.exec,
                 grab: &grab,
                 uia: &uia,
+                zoom: &zoom,
                 confirm: &me.confirm,
                 safety,
                 settle,

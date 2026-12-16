@@ -147,8 +147,10 @@ pub struct Ports<'a> {
     pub exec: &'a Mutex<ToolExecutor>,
     /// Latest frame for the model. `force = false` returns `None` when the diff gate says unchanged.
     pub grab: &'a (dyn Fn(bool) -> Option<Encoded> + Send + Sync),
-    /// UIA outline with bounds mapped through the given desktop px → model coordinates fn.
+    /// UI Automation elements of the target app window (desktop px).
     pub uia: &'a (dyn Fn() -> Option<Vec<Node>> + Send + Sync),
+    /// Sharp crop of the latest frame around a desktop point, for the zoom-in second look.
+    pub zoom: &'a (dyn Fn(i32, i32) -> Option<Encoded> + Send + Sync),
     pub confirm: &'a ConfirmSlot,
     pub safety: Safety,
     pub settle: Duration,
@@ -196,7 +198,7 @@ pub async fn run_task<B: BrainProvider>(
             history: history.clone(),
             guide_only,
         };
-        let out = brain.step(&ctx, &mut |delta| bus.emit(Event::Reasoning { delta })).await?;
+        let mut out = brain.step(&ctx, &mut |delta| bus.emit(Event::Reasoning { delta })).await?;
         stages.push(("TTFT".into(), out.ttft_ms));
         stages.push(("Decode".into(), out.decode_ms));
         bus.emit(Event::RawOutput { text: out.raw.clone() });
@@ -206,7 +208,22 @@ pub async fn run_task<B: BrainProvider>(
         if !out.text.is_empty() {
             bus.emit(Event::AgentText { delta: out.text.clone() });
         }
-        let actions = normalize(out.actions, brain.coord_space(), frame.as_ref())?;
+        let mut actions = normalize(std::mem::take(&mut out.actions), brain.coord_space(), frame.as_ref())?;
+        // Second look at native resolution around the first pointed action: servers shrink full
+        // frames hard (llama.cpp gives Gemma 4 280 image tokens), so the first point is approximate.
+        let t = Instant::now();
+        let first_point = actions.iter().enumerate().find_map(|(i, a)| match a {
+            Action::Click { x, y, .. } | Action::Scroll { x, y, .. } => Some((i, *x, *y)),
+            _ => None,
+        });
+        if let Some((i, x, y)) = first_point
+            && let Some((rx, ry)) = refine(brain, ports, &ctx, &out, x, y).await
+        {
+            if let Action::Click { x, y, .. } | Action::Scroll { x, y, .. } = &mut actions[i] {
+                (*x, *y) = (rx, ry);
+            }
+            stages.push(("Refine".into(), ms(t)));
+        }
         // Near misses next to a real control land on it (UIA bounds are exact, model points are not).
         let actions: Vec<Action> = actions
             .into_iter()
@@ -273,6 +290,45 @@ pub async fn run_task<B: BrainProvider>(
         bus.emit(Event::Timing { step, stages: std::mem::take(&mut stages) });
     }
     bail!("stopped after {} steps without `done`", ports.max_steps)
+}
+
+/// Re-asks the model on a sharp crop around its first guess `(x, y)` and returns the refined
+/// desktop point, or `None` (keep the first guess) when zoom is off or the model gives no point.
+async fn refine(
+    brain: &impl BrainProvider,
+    ports: &Ports<'_>,
+    ctx: &StepContext,
+    out: &StepOutput,
+    x: i32,
+    y: i32,
+) -> Option<(i32, i32)> {
+    let crop = (ports.zoom)(x, y)?;
+    let plan = [out.text.as_str(), tail(&out.reasoning, 400)].join(" ");
+    // A native-audio model already told us what it heard; send the words, not the audio again.
+    let (request, audio_wav) =
+        if out.heard.is_empty() { (ctx.instruction.clone(), ctx.audio_wav.clone()) } else { (out.heard.clone(), None) };
+    let zoomed = StepContext {
+        instruction: format!(
+            "{request}\n\nThis image is a zoomed-in crop of the screen around the element you chose. Your plan: {}\nRepeat that same action, pointing precisely at that element in this crop.",
+            plan.trim()
+        ),
+        audio_wav,
+        frame: Some(crop.clone()),
+        uia: None,
+        history: ctx.history.clone(),
+        guide_only: ctx.guide_only,
+    };
+    let refined = brain.step(&zoomed, &mut |_| {}).await.ok()?;
+    let actions = normalize(refined.actions, brain.coord_space(), Some(&crop)).ok()?;
+    actions.into_iter().find_map(|a| match a {
+        Action::Click { x, y, .. } | Action::Scroll { x, y, .. } => Some((x, y)),
+        _ => None,
+    })
+}
+
+fn tail(s: &str, max: usize) -> &str {
+    let start = s.len().saturating_sub(max);
+    &s[s.ceil_char_boundary(start)..]
 }
 
 /// Sleeps up to `max`, returning early once the diff gate sees a meaningful screen change.
@@ -357,13 +413,19 @@ mod tests {
         }
 
         async fn run(&self, steps: Vec<StepOutput>) -> (Result<()>, Vec<String>) {
+            self.run_zoomed(steps, None).await
+        }
+
+        async fn run_zoomed(&self, steps: Vec<StepOutput>, crop: Option<Encoded>) -> (Result<()>, Vec<String>) {
             let grab = |_: bool| Some(frame());
             let uia = || None;
+            let zoom = |_: i32, _: i32| crop.clone();
             let ports = Ports {
                 bus: &self.bus,
                 exec: &self.exec,
                 grab: &grab,
                 uia: &uia,
+                zoom: &zoom,
                 confirm: &self.confirm,
                 safety: self.safety.clone(),
                 settle: Duration::from_millis(1),
@@ -394,6 +456,20 @@ mod tests {
             }
         }
         assert_eq!(timings, ["Capture>TTFT>Decode>Act>Settle", "Capture>TTFT>Decode>Act"]);
+    }
+
+    #[tokio::test]
+    async fn zoom_refines_the_first_click_on_a_sharp_crop() {
+        let h = Harness::new();
+        let crop = Encoded { jpeg: vec![], width: 100, height: 100, screen_w: 200, screen_h: 200, origin: (900, 400) };
+        let steps = vec![
+            out("aim", vec![click(5)]), // first guess on the full frame
+            out("", vec![click(50)]),   // second look, crop px
+            out("", vec![Action::Done { summary: "ok".into() }]),
+        ];
+        let (res, sent) = h.run_zoomed(steps, Some(crop)).await;
+        res.unwrap();
+        assert_eq!(sent, vec!["click 1000 420 Left 1"]); // crop origin + crop px ×2
     }
 
     #[tokio::test]

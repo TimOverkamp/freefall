@@ -64,6 +64,20 @@ pub fn target_size(w: u32, h: u32, max_width: u32, patch: u32) -> (u32, u32) {
     (round(w as f64 * scale), round(h as f64 * scale))
 }
 
+/// Copies the desktop-px rectangle `(x, y, w, h)` out of `f`, clamped to the frame.
+pub fn crop(f: &Frame, x: i32, y: i32, w: u32, h: u32) -> Frame {
+    let w = w.clamp(1, f.width);
+    let h = h.clamp(1, f.height);
+    let lx = (x - f.origin.0).clamp(0, (f.width - w) as i32) as u32;
+    let ly = (y - f.origin.1).clamp(0, (f.height - h) as i32) as u32;
+    let mut bgra = Vec::with_capacity((w * h * 4) as usize);
+    for row in ly..ly + h {
+        let start = ((row * f.width + lx) * 4) as usize;
+        bgra.extend_from_slice(&f.bgra[start..start + (w * 4) as usize]);
+    }
+    Frame { width: w, height: h, origin: (f.origin.0 + lx as i32, f.origin.1 + ly as i32), bgra }
+}
+
 /// Downscales and JPEG-encodes `f` for the vision model.
 pub fn encode(f: &Frame, max_width: u32, patch: u32) -> Result<Encoded> {
     let rgb: Vec<u8> = f.bgra.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0]]).collect();
@@ -359,5 +373,15 @@ mod tests {
         assert_eq!(e.to_screen(644.0, 364.0), (-1920 + 960, 540));
         assert_eq!(e.to_image(-1920 + 960, 540), (644.0, 364.0));
         assert_eq!(e.to_screen(5000.0, -3.0), (-1, 0)); // clamped onto the monitor
+    }
+
+    #[test]
+    fn crop_clamps_to_the_frame_and_keeps_desktop_origin() {
+        let mut f = solid(100, 50, 0);
+        f.origin = (-100, 0);
+        f.bgra[(10 * 100 + 95) * 4] = 7; // pixel (95, 10)
+        let c = crop(&f, -10, 5, 20, 10); // wants x -10..10 desktop = 90..110 local: clamps to 80..100
+        assert_eq!((c.width, c.height, c.origin), (20, 10, (-20, 5)));
+        assert_eq!(c.bgra[(5 * 20 + 15) * 4], 7);
     }
 }

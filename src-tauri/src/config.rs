@@ -42,6 +42,13 @@ pub struct Capture {
     pub max_width: u32,
     pub settle_delay_ms: u64,
     pub use_uia_tree: bool,
+    /// Re-ask the model on a native-resolution crop around each click it proposes.
+    #[serde(default = "yes")]
+    pub zoom_refine: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

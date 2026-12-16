@@ -14,6 +14,7 @@ diff_threshold = 0.03             # Send a frame only when meaningful pixels cha
 max_width = 1920                  # Downscale frames sent to the vision model (small text needs ~1920 on 1440p+ screens)
 settle_delay_ms = 220             # Wait after an action before verifying the screen
 use_uia_tree = true               # Include foreground Windows UI Automation bounds
+zoom_refine = true                # Second look at a sharp crop around each click (one extra model call)
 
 [audio]
 # Silero VAD model (download silero_vad.onnx from the sherpa-onnx releases page).
