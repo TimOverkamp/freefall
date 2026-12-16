@@ -301,14 +301,14 @@ impl App {
                             self.start_task(text, None, stages);
                         }
                         Utterance::Audio { wav } => {
-                            let text = "(spoken request attached as audio)".to_string();
                             self.bus.emit(Event::Transcript {
-                                text: text.clone(),
+                                text: "Spoken request sent as audio".into(),
                                 is_final: true,
                                 language: None,
                                 latency_ms: None,
                             });
-                            self.start_task(text, Some(wav), stages);
+                            let task = "The user's request is the attached audio. Listen to it and do what it asks.";
+                            self.start_task(task.into(), Some(wav), stages);
                         }
                     }
                 }
@@ -361,6 +361,8 @@ fn get_settings(app: AppState) -> Settings {
 
 #[tauri::command]
 fn set_settings(app: AppState, patch: SettingsPatch) -> Result<Settings, String> {
+    let listening = app.listening.lock().unwrap().is_some();
+    let mut restart_mic = false;
     {
         let mut cfg = app.cfg.lock().unwrap();
         if let Some(p) = patch.profile {
@@ -369,12 +371,20 @@ fn set_settings(app: AppState, patch: SettingsPatch) -> Result<Settings, String>
             }
             cfg.brain.active_profile = p;
         }
-        if let Some(s) = patch.stt {
-            cfg.stt.provider = s; // applies the next time listening starts
+        if let Some(s) = patch.stt
+            && s != cfg.stt.provider
+        {
+            cfg.stt.provider = s;
+            restart_mic = listening;
         }
         let mut exec = app.exec.lock().unwrap();
         exec.dry_run = patch.dry_run.unwrap_or(exec.dry_run);
         exec.guide_only = patch.guide_only.unwrap_or(exec.guide_only);
+    }
+    if restart_mic {
+        // The STT backend is built when listening starts, so switch it over now.
+        app.toggle_listening();
+        app.toggle_listening();
     }
     app.emit_settings();
     Ok(app.settings())

@@ -25,6 +25,8 @@ let agentText = '';
 let heard = '';
 let heardFinal = false;
 let error = '';
+let result = ''; // last task outcome (done summary, cancelled, paused)
+let resultOk = true;
 /** @type {{reason: string, action: Action} | null} */
 let pending = null;
 let listening = false; // mic on (Settings.listening)
@@ -44,6 +46,7 @@ async function setOpen(/** @type {boolean} */ want) {
 function newTask() {
   agentText = '';
   error = '';
+  result = '';
 }
 
 function render() {
@@ -73,6 +76,8 @@ function render() {
     [text, tone] = [heard, 'muted'];
   } else if (agentText) {
     text = agentText;
+  } else if (result) {
+    [text, tone] = [result, resultOk ? '' : 'attention'];
   } else if (heard) {
     [text, tone] = [heard, 'muted'];
   } else if (state === 'idle') {
@@ -96,6 +101,9 @@ onEvent((e) => {
       break;
     case 'agent_text':
       agentText = (agentText + e.delta).slice(-2000);
+      break;
+    case 'tool_result':
+      [result, resultOk] = [e.message, e.ok];
       break;
     case 'confirm':
       pending = { reason: e.reason, action: e.action.tool === 'ask_confirm' ? e.action.pending_action : e.action };

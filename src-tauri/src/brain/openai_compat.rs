@@ -83,7 +83,17 @@ impl BrainProvider for OpenAiCompat {
             .json(&self.request_body(ctx))
             .send()
             .await
-            .with_context(|| format!("POST {url}"))?;
+            .map_err(|e| {
+                let hint = if e.is_connect() {
+                    format!(
+                        "No model server is running at {} (model `{}`). Start it, or point this profile's endpoint at the server you use (Ollama: http://127.0.0.1:11434/v1).",
+                        self.profile.endpoint, self.profile.model
+                    )
+                } else {
+                    format!("POST {url}")
+                };
+                anyhow::Error::new(e).context(hint)
+            })?;
         if !resp.status().is_success() {
             let status = resp.status();
             bail!("{url} returned {status}: {}", resp.text().await.unwrap_or_default());
@@ -132,7 +142,15 @@ impl BrainProvider for OpenAiCompat {
             .copied()
             .collect::<Vec<_>>()
             .join("\n");
-        Ok(StepOutput { reasoning, text: parsed.say, raw: content, actions: parsed.actions, ttft_ms, decode_ms })
+        Ok(StepOutput {
+            reasoning,
+            text: parsed.say,
+            heard: parsed.heard,
+            raw: content,
+            actions: parsed.actions,
+            ttft_ms,
+            decode_ms,
+        })
     }
 }
 
@@ -172,7 +190,7 @@ finished(content='xxx') # Use escape characters \', \", and \n in content part t
 
 const GEMMA_PROMPT: &str = r#"You are Freefall, a calm desktop companion that can see the user's Windows screen and act on it.
 Reply with ONE JSON object and nothing else:
-{"thought": "brief reasoning", "say": "one short sentence for the user", "actions": [ ... ]}
+{"heard": "the user's words, only when their request is attached as audio", "thought": "brief reasoning", "say": "one short sentence for the user", "actions": [ ... ]}
 Each action is one of:
 {"tool": "annotate", "shape": "ring" | "box" | "arrow" | "crosshair", "bounds": {"x": int, "y": int, "w": int, "h": int}, "label": "short label"}
 {"tool": "click", "x": int, "y": int, "button": "left" | "right" | "middle", "count": 1 | 2}
@@ -189,6 +207,8 @@ Use annotate to point things out, and done when the task is complete or the user
 pub struct Parsed {
     pub thought: String,
     pub say: String,
+    /// What a native-audio model heard in the attached utterance.
+    pub heard: String,
     pub actions: Vec<Action>,
 }
 
@@ -317,7 +337,7 @@ fn parse_fara(raw: &str, img: (u32, u32)) -> Result<Parsed> {
     if actions.is_empty() {
         bail!("no tool_call found");
     }
-    Ok(Parsed { thought: thought.to_string(), say, actions })
+    Ok(Parsed { thought: thought.to_string(), say, actions, ..Default::default() })
 }
 
 /// Reads UI-TARS `name(key='value', ...)` calls; values may use \' \" \n escapes.
@@ -411,7 +431,7 @@ fn parse_ui_tars(raw: &str, img: (u32, u32)) -> Result<Parsed> {
         bail!("empty `Action:`");
     }
     let say = thought.lines().last().unwrap_or("").to_string();
-    Ok(Parsed { thought, say, actions })
+    Ok(Parsed { thought, say, actions, ..Default::default() })
 }
 
 fn parse_gemma(raw: &str) -> Result<Parsed> {
@@ -427,7 +447,7 @@ fn parse_gemma(raw: &str) -> Result<Parsed> {
         // A pure answer is a finished task.
         actions.push(Action::Done { summary: s("say") });
     }
-    Ok(Parsed { thought: s("thought"), say: s("say"), actions })
+    Ok(Parsed { thought: s("thought"), say: s("say"), heard: s("heard"), actions })
 }
 
 #[cfg(test)]
@@ -496,7 +516,10 @@ mod tests {
         let p = parse(Adapter::Gemma, raw, IMG).unwrap();
         assert_eq!(p.say, "Saving now.");
         assert_eq!(p.actions.len(), 2);
-        let p = parse(Adapter::Gemma, r#"{"thought":"","say":"It is 3 pm.","actions":[]}"#, IMG).unwrap();
+        let p =
+            parse(Adapter::Gemma, r#"{"heard":"what time is it","thought":"","say":"It is 3 pm.","actions":[]}"#, IMG)
+                .unwrap();
+        assert_eq!(p.heard, "what time is it");
         assert_eq!(p.actions, vec![Action::Done { summary: "It is 3 pm.".into() }]);
         assert!(parse(Adapter::Gemma, r#"{"actions":[{"tool":"fly"}]}"#, IMG).is_err());
     }

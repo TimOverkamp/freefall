@@ -43,6 +43,8 @@ pub struct StepOutput {
     pub reasoning: String,
     /// Short reply for the Live Pill.
     pub text: String,
+    /// Transcript of an attached audio request, when the model reports one.
+    pub heard: String,
     pub raw: String,
     /// Still in the model's coordinate space; see [`normalize`].
     pub actions: Vec<Action>,
@@ -191,6 +193,9 @@ pub async fn run_task<B: BrainProvider>(
         stages.push(("TTFT".into(), out.ttft_ms));
         stages.push(("Decode".into(), out.decode_ms));
         bus.emit(Event::RawOutput { text: out.raw.clone() });
+        if !out.heard.is_empty() {
+            bus.emit(Event::Transcript { text: out.heard.clone(), is_final: true, language: None, latency_ms: None });
+        }
         if !out.text.is_empty() {
             bus.emit(Event::AgentText { delta: out.text.clone() });
         }
