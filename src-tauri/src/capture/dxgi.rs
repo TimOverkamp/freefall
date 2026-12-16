@@ -46,24 +46,30 @@ impl Encoded {
         let sy = (y * self.screen_h as f64 / self.height as f64).clamp(0.0, self.screen_h as f64 - 1.0);
         (self.origin.0 + sx.round() as i32, self.origin.1 + sy.round() as i32)
     }
+
+    /// Inverse of [`Self::to_screen`]: physical desktop px → pixel in this frame.
+    pub fn to_image(&self, x: i32, y: i32) -> (f64, f64) {
+        let ix = (x - self.origin.0) as f64 * self.width as f64 / self.screen_w as f64;
+        let iy = (y - self.origin.1) as f64 * self.height as f64 / self.screen_h as f64;
+        (ix, iy)
+    }
 }
 
-/// Qwen-VL style models resize to multiples of 28; matching that keeps their pixel coords exact.
-const PATCH: u32 = 28;
-
-/// Size after downscaling to `max_width`, rounded to multiples of [`PATCH`].
-pub fn target_size(w: u32, h: u32, max_width: u32) -> (u32, u32) {
+/// Size after downscaling to `max_width`, rounded to multiples of `patch`. Qwen-VL style models
+/// resize to multiples of their patch grid (28 for Qwen2.5-VL, 32 for Qwen3.x); sending exactly
+/// that size keeps their pixel coordinates in our frame instead of a silently resized one.
+pub fn target_size(w: u32, h: u32, max_width: u32, patch: u32) -> (u32, u32) {
     let scale = (max_width as f64 / w as f64).min(1.0);
-    let round = |v: f64| ((v / PATCH as f64).round() as u32).max(1) * PATCH;
+    let round = |v: f64| ((v / patch as f64).round() as u32).max(1) * patch;
     (round(w as f64 * scale), round(h as f64 * scale))
 }
 
 /// Downscales and JPEG-encodes `f` for the vision model.
-pub fn encode(f: &Frame, max_width: u32) -> Result<Encoded> {
+pub fn encode(f: &Frame, max_width: u32, patch: u32) -> Result<Encoded> {
     let rgb: Vec<u8> = f.bgra.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0]]).collect();
     let img = ImageBuffer::<Rgb<u8>, _>::from_raw(f.width, f.height, rgb)
         .ok_or_else(|| anyhow::anyhow!("frame buffer size mismatch"))?;
-    let (w, h) = target_size(f.width, f.height, max_width);
+    let (w, h) = target_size(f.width, f.height, max_width, patch);
     let small = imageops::resize(&img, w, h, imageops::FilterType::Triangle);
     let mut jpeg = Vec::new();
     JpegEncoder::new_with_quality(&mut jpeg, 80).encode_image(&small)?;
@@ -342,14 +348,16 @@ mod tests {
 
     #[test]
     fn encode_downscales_to_patch_multiples_and_maps_back() {
-        assert_eq!(target_size(2560, 1440, 1280), (1288, 728));
-        assert_eq!(target_size(800, 600, 1280), (812, 588));
+        assert_eq!(target_size(2560, 1440, 1280, 28), (1288, 728));
+        assert_eq!(target_size(2560, 1440, 1280, 32), (1280, 736));
+        assert_eq!(target_size(800, 600, 1280, 28), (812, 588));
         let mut f = solid(1920, 1080, 128);
         f.origin = (-1920, 0);
-        let e = encode(&f, 1280).unwrap();
+        let e = encode(&f, 1280, 28).unwrap();
         assert_eq!((e.width, e.height), (1288, 728));
         assert_eq!(&e.jpeg[..2], &[0xFF, 0xD8]);
         assert_eq!(e.to_screen(644.0, 364.0), (-1920 + 960, 540));
+        assert_eq!(e.to_image(-1920 + 960, 540), (644.0, 364.0));
         assert_eq!(e.to_screen(5000.0, -3.0), (-1, 0)); // clamped onto the monitor
     }
 }

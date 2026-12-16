@@ -4,6 +4,7 @@ pub mod acp;
 pub mod openai_compat;
 
 use crate::capture::dxgi::Encoded;
+use crate::capture::uia::PointMap;
 use crate::config::Safety;
 use crate::control::safety::confirm_reason;
 use crate::control::tools::{Action, Rect, ToolExecutor};
@@ -58,6 +59,17 @@ pub trait BrainProvider: Send + Sync {
         ctx: &StepContext,
         on_delta: &mut (dyn FnMut(String) + Send),
     ) -> impl Future<Output = Result<StepOutput>> + Send;
+}
+
+/// Desktop px → the model's coordinate space for `f`, so hints like UIA bounds match the screenshot.
+fn to_model(f: &Encoded, space: CoordSpace, x: i32, y: i32) -> (i32, i32) {
+    let (ix, iy) = f.to_image(x, y);
+    match space {
+        CoordSpace::ImagePixels => (ix.round() as i32, iy.round() as i32),
+        CoordSpace::Normalized1000 => {
+            ((ix * 1000.0 / f.width as f64).round() as i32, (iy * 1000.0 / f.height as f64).round() as i32)
+        }
+    }
 }
 
 /// Maps model-space coordinates onto desktop pixels using the frame the model saw.
@@ -129,7 +141,8 @@ pub struct Ports<'a> {
     pub exec: &'a Mutex<ToolExecutor>,
     /// Latest frame for the model. `force = false` returns `None` when the diff gate says unchanged.
     pub grab: &'a (dyn Fn(bool) -> Option<Encoded> + Send + Sync),
-    pub uia: &'a (dyn Fn() -> Option<String> + Send + Sync),
+    /// UIA outline with bounds mapped through the given desktop px → model coordinates fn.
+    pub uia: &'a (dyn Fn(&PointMap<'_>) -> Option<String> + Send + Sync),
     pub confirm: &'a ConfirmSlot,
     pub safety: Safety,
     pub settle: Duration,
@@ -157,7 +170,8 @@ pub async fn run_task<B: BrainProvider>(
     for step in 1..=ports.max_steps {
         let t = Instant::now();
         let frame = (ports.grab)(true);
-        let uia = (ports.uia)();
+        let space = brain.coord_space();
+        let uia = (ports.uia)(&|x, y| frame.as_ref().map_or((x, y), |f| to_model(f, space, x, y)));
         if let Some(tree) = &uia {
             bus.emit(Event::Uia { tree: tree.clone() });
         }
@@ -321,7 +335,7 @@ mod tests {
 
         async fn run(&self, steps: Vec<StepOutput>) -> (Result<()>, Vec<String>) {
             let grab = |_: bool| Some(frame());
-            let uia = || None;
+            let uia = |_: &PointMap<'_>| None;
             let ports = Ports {
                 bus: &self.bus,
                 exec: &self.exec,

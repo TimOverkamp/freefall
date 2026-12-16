@@ -2,17 +2,25 @@
 
 use anyhow::Result;
 
+/// Desktop px → the coordinates the model clicks in.
+pub type PointMap<'a> = dyn Fn(i32, i32) -> (i32, i32) + 'a;
+
 /// Text outline of the foreground window's UI Automation tree
 /// (`ControlType "Name" [x,y,w,h]` per line, indented by depth), or `None` where unsupported.
-pub fn snapshot() -> Result<Option<String>> {
+/// `map` converts desktop px into the coordinates the model clicks in.
+pub fn snapshot(map: &PointMap<'_>) -> Result<Option<String>> {
     #[cfg(windows)]
-    return win::snapshot().map(Some);
+    return win::snapshot(map).map(Some);
     #[cfg(not(windows))]
-    Ok(None)
+    {
+        let _ = map;
+        Ok(None)
+    }
 }
 
 #[cfg(windows)]
 mod win {
+    use super::PointMap;
     use anyhow::{Context, Result};
     use std::fmt::Write;
     use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
@@ -70,7 +78,7 @@ mod win {
         "AppBar",
     ];
 
-    pub fn snapshot() -> Result<String> {
+    pub fn snapshot(map: &PointMap<'_>) -> Result<String> {
         // S_FALSE (already MTA) and RPC_E_CHANGED_MODE (caller is STA) both leave COM usable.
         // Never uninitialized: callers reuse this thread and init is refcounted.
         let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
@@ -82,7 +90,7 @@ mod win {
         let root = unsafe { uia.ElementFromHandle(GetForegroundWindow()) }.context("no foreground window")?;
         let walker = unsafe { uia.ControlViewWalker() }.context("ControlViewWalker")?;
         let (mut out, mut nodes) = (String::new(), 0);
-        walk(&walker, &root, 0, &mut out, &mut nodes);
+        walk(&walker, &root, 0, map, &mut out, &mut nodes);
         Ok(out)
     }
 
@@ -90,6 +98,7 @@ mod win {
         walker: &IUIAutomationTreeWalker,
         el: &IUIAutomationElement,
         depth: usize,
+        map: &PointMap<'_>,
         out: &mut String,
         nodes: &mut usize,
     ) {
@@ -104,9 +113,10 @@ mod win {
             .map_or_else(|| format!("Control{id}"), |s| s.to_string());
         let name = unsafe { el.CurrentName() }.map(|n| n.to_string()).unwrap_or_default();
         let r = unsafe { el.CurrentBoundingRectangle() }.unwrap_or_default();
-        let (w, h) = (r.right - r.left, r.bottom - r.top);
+        let ((x, y), (right, bottom)) = (map(r.left, r.top), map(r.right, r.bottom));
+        let (w, h) = (right - x, bottom - y);
         // `{:?}` quotes the name and escapes newlines so each element stays on one line.
-        let _ = writeln!(out, "{:indent$}{kind} {name:?} [{},{},{w},{h}]", "", r.left, r.top, indent = depth * 2);
+        let _ = writeln!(out, "{:indent$}{kind} {name:?} [{x},{y},{w},{h}]", "", indent = depth * 2);
         if depth == MAX_DEPTH {
             return;
         }
@@ -116,7 +126,7 @@ mod win {
             if *nodes >= MAX_NODES {
                 break;
             }
-            walk(walker, &c, depth + 1, out, nodes);
+            walk(walker, &c, depth + 1, map, out, nodes);
             child = unsafe { walker.GetNextSiblingElement(&c) }.ok();
         }
     }

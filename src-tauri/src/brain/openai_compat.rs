@@ -34,7 +34,7 @@ impl OpenAiCompat {
             text.push_str(&ctx.history.iter().map(|h| format!("- {h}")).collect::<Vec<_>>().join("\n"));
         }
         if let Some(tree) = &ctx.uia {
-            text.push_str("\nForeground window UI elements (desktop pixels, for reference only):\n");
+            text.push_str("\nForeground window UI elements, [x,y,w,h] in the same coordinates you answer in:\n");
             text.push_str(tree);
         }
         if let Some(f) = &ctx.frame {

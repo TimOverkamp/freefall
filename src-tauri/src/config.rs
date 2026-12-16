@@ -103,6 +103,17 @@ pub enum Adapter {
     Gemma,
 }
 
+impl Adapter {
+    /// Pixel grid the model's image processor resizes to (`patch_size * merge_size`).
+    /// Fara1.5 is Qwen3.5 (16 * 2); UI-TARS-1.5 is Qwen2.5-VL (14 * 2); Gemma uses 0-1000 coordinates.
+    pub fn patch(self) -> u32 {
+        match self {
+            Adapter::UiTars => 28,
+            Adapter::Fara | Adapter::Gemma => 32,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Profile {
     pub endpoint: String,

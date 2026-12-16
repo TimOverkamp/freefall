@@ -133,13 +133,17 @@ impl App {
 
     /// Latest frame for the model, through the diff gate; publishes the Frame inspector event.
     fn grab(&self, force: bool) -> Option<Encoded> {
-        let max_width = self.cfg.lock().unwrap().capture.max_width;
+        let (max_width, patch) = {
+            let c = self.cfg.lock().unwrap();
+            (c.capture.max_width, c.active_profile().adapter.patch())
+        };
         let mut ring = self.ring.lock().unwrap();
         let taken = ring.take(force);
         let (sent_count, skipped_count) = (ring.sent, ring.skipped);
         drop(ring);
         let (frame, diff) = taken?;
-        let encoded = dxgi::encode(&frame, max_width).map_err(|e| self.bus.error(format!("frame encode: {e}"))).ok()?;
+        let encoded =
+            dxgi::encode(&frame, max_width, patch).map_err(|e| self.bus.error(format!("frame encode: {e}"))).ok()?;
         self.bus.emit(Event::Frame {
             width: encoded.width,
             height: encoded.height,
@@ -174,7 +178,9 @@ impl App {
                 )
             };
             let grab = |force| me.grab(force);
-            let uia = || if use_uia { capture::uia::snapshot().unwrap_or(None) } else { None };
+            let uia = |map: &capture::uia::PointMap<'_>| {
+                if use_uia { capture::uia::snapshot(map).unwrap_or(None) } else { None }
+            };
             let ports = Ports {
                 bus: &me.bus,
                 exec: &me.exec,
