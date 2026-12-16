@@ -24,24 +24,21 @@ pub fn snapshot() -> Result<Option<Vec<Node>>> {
     Ok(None)
 }
 
-/// Text outline for the model: `ControlType "Name" [x,y,w,h]` per line, indented by depth,
-/// with bounds mapped through `map` into the coordinates the model answers in.
-pub fn outline(nodes: &[Node], map: &PointMap<'_>) -> String {
+/// Text outline for the model, one element per line indented by depth, with bounds mapped
+/// through `map` into the coordinates the model answers in: `ControlType "Name" [x,y,w,h]`,
+/// or with `box_2d` the Gemma-native `[ymin,xmin,ymax,xmax]` so it can be copied verbatim.
+pub fn outline(nodes: &[Node], map: &PointMap<'_>, box_2d: bool) -> String {
     let mut out = String::new();
     for n in nodes {
         let [x, y, w, h] = n.rect;
         let ((x, y), (right, bottom)) = (map(x, y), map(x + w, y + h));
+        let bounds = if box_2d {
+            format!("[{y},{x},{bottom},{right}]")
+        } else {
+            format!("[{x},{y},{},{}]", right - x, bottom - y)
+        };
         // `{:?}` quotes the name and escapes newlines so each element stays on one line.
-        let _ = writeln!(
-            out,
-            "{:indent$}{} {:?} [{x},{y},{},{}]",
-            "",
-            n.kind,
-            n.name,
-            right - x,
-            bottom - y,
-            indent = n.depth * 2
-        );
+        let _ = writeln!(out, "{:indent$}{} {:?} {bounds}", "", n.kind, n.name, indent = n.depth * 2);
     }
     out
 }
@@ -194,6 +191,7 @@ mod tests {
         assert_eq!(snap(&nodes, 120, 110), None); // already on the button
         assert_eq!(snap(&nodes, 95, 140), Some((140, 115))); // 5 px left, 11 px below
         assert_eq!(snap(&nodes, 300, 300), None); // nothing close
-        assert_eq!(outline(&nodes[1..], &|x, y| (x / 2, y / 2)), "  Button \"\" [50,50,40,15]\n");
+        assert_eq!(outline(&nodes[1..], &|x, y| (x / 2, y / 2), false), "  Button \"\" [50,50,40,15]\n");
+        assert_eq!(outline(&nodes[1..], &|x, y| (x / 2, y / 2), true), "  Button \"\" [50,50,65,90]\n");
     }
 }

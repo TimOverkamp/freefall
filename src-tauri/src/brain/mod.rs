@@ -56,6 +56,10 @@ pub struct StepOutput {
 /// for the Dev trace and returns the parsed step.
 pub trait BrainProvider: Send + Sync {
     fn coord_space(&self) -> CoordSpace;
+    /// Whether UIA hints should use the `box_2d` `[ymin,xmin,ymax,xmax]` order (Gemma).
+    fn box_2d(&self) -> bool {
+        false
+    }
     fn step(
         &self,
         ctx: &StepContext,
@@ -174,9 +178,9 @@ pub async fn run_task<B: BrainProvider>(
         let frame = (ports.grab)(true);
         let space = brain.coord_space();
         let nodes = (ports.uia)();
-        let uia = nodes
-            .as_deref()
-            .map(|n| uia::outline(n, &|x, y| frame.as_ref().map_or((x, y), |f| to_model(f, space, x, y))));
+        let uia = nodes.as_deref().map(|n| {
+            uia::outline(n, &|x, y| frame.as_ref().map_or((x, y), |f| to_model(f, space, x, y)), brain.box_2d())
+        });
         if let Some(tree) = &uia {
             bus.emit(Event::Uia { tree: tree.clone() });
         }

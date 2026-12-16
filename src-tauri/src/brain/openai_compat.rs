@@ -34,7 +34,11 @@ impl OpenAiCompat {
             text.push_str(&ctx.history.iter().map(|h| format!("- {h}")).collect::<Vec<_>>().join("\n"));
         }
         if let Some(tree) = &ctx.uia {
-            text.push_str("\nForeground window UI elements as [x, y, width, height] (x first), in the same 0-1000 or pixel space you answer in:\n");
+            text.push_str(if self.box_2d() {
+                "\nForeground window UI elements with their box_2d [ymin, xmin, ymax, xmax] (0-1000); copy a box_2d to target that element:\n"
+            } else {
+                "\nForeground window UI elements as [x, y, width, height], in the same coordinates you answer in:\n"
+            });
             text.push_str(tree);
         }
         if let Some(f) = &ctx.frame
@@ -45,8 +49,8 @@ impl OpenAiCompat {
         let mut content = vec![json!({ "type": "text", "text": text })];
         if let Some(f) = &ctx.frame {
             let image = json!({ "type": "image_url", "image_url": { "url": format!("data:image/jpeg;base64,{}", b64(&f.jpeg)) } });
-            // Fara was trained with the screenshot before the task text.
-            let at = if self.profile.adapter == Adapter::Fara { 0 } else { content.len() };
+            // Fara and Gemma were trained / documented with the screenshot before the task text.
+            let at = if self.profile.adapter == Adapter::UiTars { content.len() } else { 0 };
             content.insert(at, image);
         }
         if let Some(wav) = &ctx.audio_wav {
@@ -65,6 +69,10 @@ impl OpenAiCompat {
 }
 
 impl BrainProvider for OpenAiCompat {
+    fn box_2d(&self) -> bool {
+        self.profile.adapter == Adapter::Gemma
+    }
+
     fn coord_space(&self) -> CoordSpace {
         match self.profile.adapter {
             // Fara1.5 answers in a 0-1000 "display" (microsoft/fara: FARA_DISPLAY_SIZE = 1000).
@@ -200,7 +208,7 @@ Each action is one of:
 {"tool": "wait", "ms": int}
 {"tool": "ask_confirm", "reason": "...", "pending_action": <action>}
 {"tool": "done", "summary": "..."}
-box_2d is the target element's bounding box as [ymin, xmin, ymax, xmax], normalized to 0-1000 (0,0 = top-left), the same format you use for object detection.
+box_2d is the target element's bounding box as [ymin, xmin, ymax, xmax], normalized to 0-1000 (0,0 = top-left), the same format you use for object detection. The vertical value comes first: a Start button in the bottom-left corner is [960, 0, 1000, 30]; a close button in the top-right corner is [0, 970, 30, 1000].
 Use annotate to point things out, and done when the task is complete or the user only asked a question."#;
 
 #[derive(Debug, Default, PartialEq)]
