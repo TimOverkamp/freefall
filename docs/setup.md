@@ -8,10 +8,21 @@ Running speech-to-text on CPU keeps your full GPU VRAM available for the vision-
 
 ### 1. Speech-to-Text (`sherpa-onnx`, CPU)
 
-1. Download a pre-exported **streaming transducer** model archive from [`k2-fsa/sherpa-onnx`](https://github.com/k2-fsa/sherpa-onnx) releases (for example **`sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8`** for multilingual streaming including German and English). The directory must contain `encoder*.onnx`, `decoder*.onnx`, `joiner*.onnx` (int8 exports are preferred automatically), and `tokens.txt`.
+1. Download a pre-exported **streaming transducer** model archive from [`k2-fsa/sherpa-onnx`](https://github.com/k2-fsa/sherpa-onnx) releases (for example **`sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11`** for multilingual streaming including German and English). The directory must contain `encoder*.onnx`, `decoder*.onnx`, `joiner*.onnx` (int8 exports are preferred automatically), and `tokens.txt`.
 2. Extract it locally (for example into `./models/`).
 3. Point `stt.sherpa_onnx.model_dir` in `config.toml` at that directory.
 4. Download `silero_vad.onnx` (sherpa-onnx releases, `asr-models` tag) to `./models/silero_vad.onnx` or set `audio.vad_model`. Voice activity detection is needed by every STT provider.
+
+From the repository root (PowerShell or bash; Windows 10+ ships `curl.exe` and `tar.exe`):
+
+```bash
+mkdir models
+cd models
+curl -LO https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11.tar.bz2
+tar xf sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11.tar.bz2
+curl -LO https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx
+cd ..
+```
 
 > Offline (non-streaming) exports such as `sherpa-onnx-qwen3-asr-0.6B-int8` are not wired up in the MVP.
 

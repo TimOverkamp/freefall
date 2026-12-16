@@ -51,7 +51,9 @@ pub struct SherpaStt {
 /// Picks `<kind>*.onnx` in `dir`, preferring int8 exports.
 fn find_model(dir: &Path, kind: &str) -> Result<String> {
     let mut hits: Vec<_> = std::fs::read_dir(dir)
-        .with_context(|| format!("reading sherpa-onnx model_dir {}", dir.display()))?
+        .with_context(|| {
+            format!("sherpa-onnx model_dir {} (download a streaming transducer, see docs/setup.md)", dir.display())
+        })?
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| {
             let n = p.file_name().and_then(|n| n.to_str()).unwrap_or("");

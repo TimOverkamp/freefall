@@ -29,7 +29,7 @@ language = "auto"
 
 [stt.sherpa_onnx]
 # CPU streaming default (0 MB VRAM). Point to an extracted sherpa-onnx model directory.
-model_dir = "./models/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8"
+model_dir = "./models/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11"
 num_threads = 8
 chunk_ms = 560
 
