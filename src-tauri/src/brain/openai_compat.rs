@@ -37,7 +37,9 @@ impl OpenAiCompat {
             text.push_str("\nForeground window UI elements, [x,y,w,h] in the same coordinates you answer in:\n");
             text.push_str(tree);
         }
-        if let Some(f) = &ctx.frame {
+        if let Some(f) = &ctx.frame
+            && self.coord_space() == CoordSpace::ImagePixels
+        {
             text.push_str(&format!("\nThe screenshot is {}x{} pixels.", f.width, f.height));
         }
         let mut content = vec![json!({ "type": "text", "text": text })];
@@ -62,8 +64,9 @@ impl OpenAiCompat {
 impl BrainProvider for OpenAiCompat {
     fn coord_space(&self) -> CoordSpace {
         match self.profile.adapter {
-            Adapter::Fara | Adapter::UiTars => CoordSpace::ImagePixels,
-            Adapter::Gemma => CoordSpace::Normalized1000,
+            // Fara1.5 answers in a 0-1000 "display" (microsoft/fara: FARA_DISPLAY_SIZE = 1000).
+            Adapter::UiTars => CoordSpace::ImagePixels,
+            Adapter::Fara | Adapter::Gemma => CoordSpace::Normalized1000,
         }
     }
 
@@ -114,7 +117,10 @@ impl BrainProvider for OpenAiCompat {
         let ttft_ms = ttft.unwrap_or_else(|| start.elapsed().as_millis() as u64);
         let decode_ms = (start.elapsed().as_millis() as u64).saturating_sub(ttft_ms);
 
-        let img = ctx.frame.as_ref().map_or((1000, 1000), |f| (f.width, f.height));
+        let img = match self.coord_space() {
+            CoordSpace::Normalized1000 => (1000, 1000),
+            CoordSpace::ImagePixels => ctx.frame.as_ref().map_or((1000, 1000), |f| (f.width, f.height)),
+        };
         let parsed =
             parse(self.profile.adapter, &content, img).with_context(|| format!("parsing model output: {content}"))?;
         let reasoning = [reasoning.trim(), parsed.thought.trim()]
@@ -140,7 +146,7 @@ const FARA_PROMPT: &str = r#"You are a computer-use agent operating a Windows de
 {"name": "computer_use", "arguments": {"action": "<action>", ...}}
 </tool_call>
 Actions: left_click / right_click / double_click {"coordinate": [x, y]}; type {"text": "...", "coordinate": [x, y] (optional), "press_enter": bool}; key {"keys": ["ctrl", "c"]}; scroll {"pixels": int (positive = up), "coordinate": [x, y]}; wait {"time": seconds}; terminate {"status": "success" | "failure"}.
-Coordinates are pixels in the screenshot. Call terminate when the task is complete."#;
+The screen's resolution is 1000x1000: coordinates are 0-1000 relative to the screenshot width and height. Call terminate when the task is complete."#;
 
 const UI_TARS_PROMPT: &str = r#"You are a GUI agent. You are given a task and your action history, with screenshots. You need to perform the next action to complete the task.
 
@@ -477,6 +483,15 @@ mod tests {
         let p = parse(Adapter::Gemma, r#"{"thought":"","say":"It is 3 pm.","actions":[]}"#, IMG).unwrap();
         assert_eq!(p.actions, vec![Action::Done { summary: "It is 3 pm.".into() }]);
         assert!(parse(Adapter::Gemma, r#"{"actions":[{"tool":"fly"}]}"#, IMG).is_err());
+    }
+
+    #[test]
+    fn fara_answers_in_a_0_to_1000_display() {
+        let fara = OpenAiCompat::new(profile("http://x".into(), Adapter::Fara));
+        assert_eq!(fara.coord_space(), CoordSpace::Normalized1000);
+        assert!(FARA_PROMPT.contains("1000x1000"));
+        let ui_tars = OpenAiCompat::new(profile("http://x".into(), Adapter::UiTars));
+        assert_eq!(ui_tars.coord_space(), CoordSpace::ImagePixels);
     }
 
     fn profile(endpoint: String, adapter: Adapter) -> Profile {
