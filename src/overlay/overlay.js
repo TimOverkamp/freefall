@@ -1,5 +1,5 @@
 import { onEvent } from '../lib/tauri.js';
-import { actionTarget, desktopToCss } from '../lib/logic.js';
+import { actionTarget, desktopToCss, tail } from '../lib/logic.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const TTL_MS = 2500;
@@ -8,6 +8,8 @@ const FADE_MS = 180;
 const marks = /** @type {SVGSVGElement} */ (document.querySelector('#marks'));
 const labels = /** @type {HTMLElement} */ (document.getElementById('labels'));
 const win = window.__TAURI__.window.getCurrentWindow();
+const bubble = /** @type {HTMLElement} */ (document.getElementById('bubble'));
+const bubbleText = /** @type {HTMLElement} */ (document.getElementById('bubble-text'));
 
 /** @typedef {{ els: Element[], timer: number | undefined }} Mark */
 /** @type {Set<Mark>} */
@@ -137,8 +139,49 @@ async function draw(target, opts) {
   return /** @type {Mark} */ ({ els, timer: undefined });
 }
 
+let reply = '';
+/** @type {number | undefined} */
+let bubbleTimer;
+
+function hideBubble() {
+  clearTimeout(bubbleTimer);
+  bubble.classList.remove('in');
+}
+
+/** Shows `text` in a bubble centred above the Live Pill; reading time grows with its length. */
+async function showBubble(/** @type {string} */ text) {
+  const pill = await window.__TAURI__.window.Window.getByLabel('pill');
+  if (!pill) return;
+  const [pos, scale, ppos, psize] = await Promise.all([
+    win.outerPosition(),
+    win.scaleFactor(),
+    pill.outerPosition(),
+    pill.outerSize(),
+  ]);
+  const anchor = desktopToCss(ppos.x + psize.width / 2, ppos.y, pos, scale);
+  bubbleText.textContent = text;
+  const w = bubble.offsetWidth;
+  const left = Math.max(8, Math.min(anchor.x - w / 2, innerWidth - w - 8));
+  bubble.style.left = `${left}px`;
+  bubble.style.bottom = `${innerHeight - anchor.y + 12}px`;
+  bubble.style.setProperty('--tail-x', `${anchor.x - left}px`);
+  bubble.classList.add('in');
+  clearTimeout(bubbleTimer);
+  bubbleTimer = setTimeout(hideBubble, Math.min(20000, 5000 + text.length * 50));
+}
+
 onEvent(async (e) => {
   switch (e.type) {
+    case 'agent_text':
+      reply = (reply + e.delta).slice(-2000);
+      await showBubble(tail(reply, 600));
+      break;
+    case 'transcript':
+      if (e.is_final) {
+        reply = '';
+        hideBubble();
+      }
+      break;
     case 'action': {
       const target = actionTarget(e.action);
       const dry = !e.executed && e.action.tool !== 'annotate';

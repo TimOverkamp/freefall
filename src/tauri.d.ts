@@ -64,6 +64,7 @@ interface Window {
     event: { listen<T>(name: string, cb: (e: { payload: T }) => void): Promise<() => void> };
     window: {
       getCurrentWindow(): TauriWindow;
+      Window: { getByLabel(label: string): Promise<TauriWindow | null> };
       PhysicalPosition: new (x: number, y: number) => object;
       PhysicalSize: new (width: number, height: number) => object;
     };

@@ -74,8 +74,11 @@ function render() {
     [text, tone] = [error, 'error'];
   } else if (state === 'listening' && heard && !heardFinal) {
     [text, tone] = [heard, 'muted'];
+  } else if (heard && agentText) {
+    // The reply itself is shown in full in the overlay's bubble above the pill.
+    [text, tone] = [heard, 'muted'];
   } else if (agentText) {
-    text = agentText;
+    [text, tone] = ['Replied above', 'muted'];
   } else if (result) {
     [text, tone] = [result, resultOk ? '' : 'attention'];
   } else if (heard) {
