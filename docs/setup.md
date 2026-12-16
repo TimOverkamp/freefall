@@ -8,31 +8,24 @@ Running speech-to-text on CPU keeps your full GPU VRAM available for the vision-
 
 ### 1. Speech-to-Text (`sherpa-onnx`, CPU)
 
-1. Download a pre-exported **streaming transducer** model archive from [`k2-fsa/sherpa-onnx`](https://github.com/k2-fsa/sherpa-onnx) releases (for example **`sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11`** for multilingual streaming including German and English). The directory must contain `encoder*.onnx`, `decoder*.onnx`, `joiner*.onnx` (int8 exports are preferred automatically), and `tokens.txt`.
-2. Extract it locally (for example into `./models/`).
-3. Point `stt.sherpa_onnx.model_dir` in `config.toml` at that directory.
-4. Download `silero_vad.onnx` (sherpa-onnx releases, `asr-models` tag) to `./models/silero_vad.onnx` or set `audio.vad_model`. Voice activity detection is needed by every STT provider.
+The default is **Parakeet TDT 0.6B v3** (`sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8`): an offline transducer for 25 European languages including German and English, with punctuation and capitalization. Silero VAD cuts your speech into utterances; Parakeet transcribes each one, and re-decodes the growing utterance about once a second while you speak for the live preview.
 
 From the repository root (PowerShell or bash; Windows 10+ ships `curl.exe` and `tar.exe`):
 
 ```bash
 mkdir models
 cd models
-curl -LO https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11.tar.bz2
-tar xf sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11.tar.bz2
-curl -LO https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx
-# Second pass for the final transcript (stt.sherpa_onnx.final_model_dir; optional)
 curl -LO https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2
 tar xf sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2
+curl -LO https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx
 cd ..
 ```
 
-The streaming model shows live partial transcripts. When the VAD ends an utterance, the offline **Parakeet TDT 0.6B v3** model (25 European languages including German and English, with punctuation) re-transcribes the whole utterance for the final text, which is noticeably more accurate. Set `final_model_dir = ""` to skip the second pass.
+This matches `stt.sherpa_onnx.offline_model_dir` and `audio.vad_model` in `config.example.toml`. Any model folder must contain `encoder*.onnx`, `decoder*.onnx`, `joiner*.onnx` (int8 exports are preferred automatically) and `tokens.txt`.
 
-> Offline (non-streaming) exports such as `sherpa-onnx-qwen3-asr-0.6B-int8` are not wired up in the MVP.
+**Optional streaming preview:** set `stt.sherpa_onnx.model_dir` to a streaming transducer such as `sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11` (same release page) for lower-latency partials. Parakeet still writes the final text.
 
-Expected CPU behavior (reference: modern 8-core desktop CPU, `num_threads = 8`, `0 MB` VRAM):
-- `Nemotron 3.5 Streaming 0.6B INT8`: ~`0.18` RTF (~5.5× real-time), ~`800 MB` RAM, true streaming with mid-stream language switching.
+> Other offline exports (Qwen3-ASR, Whisper, SenseVoice) are not wired up in the MVP.
 
 ### 2. Vision / Action Model (Ollama)
 

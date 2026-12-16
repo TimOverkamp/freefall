@@ -72,9 +72,9 @@ pub struct SherpaOnnx {
     pub model_dir: String,
     pub num_threads: i32,
     pub chunk_ms: u32,
-    /// Optional offline transducer that re-transcribes each finished utterance (empty = off).
-    #[serde(default)]
-    pub final_model_dir: String,
+    /// Offline transducer (Parakeet) for final text, and for partials when `model_dir` is empty.
+    #[serde(default, alias = "final_model_dir")]
+    pub offline_model_dir: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

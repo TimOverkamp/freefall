@@ -41,22 +41,25 @@ pub fn create(cfg: &Stt) -> Result<Box<dyn SttProvider>> {
     })
 }
 
-/// In-process CPU streaming transducer (encoder/decoder/joiner + tokens.txt in `model_dir`),
-/// with an optional offline transducer that re-decodes the whole utterance for the final text.
+/// In-process CPU speech-to-text with sherpa-onnx transducers (encoder/decoder/joiner + tokens.txt).
+/// `offline_model_dir` (e.g. Parakeet TDT v3) decodes the whole utterance for the final text and,
+/// without a streaming model, re-decodes the growing buffer for live partials. `model_dir`
+/// (optional streaming model) drives the partials when set.
 pub struct SherpaStt {
-    rec: sherpa_onnx::OnlineRecognizer,
-    stream: sherpa_onnx::OnlineStream,
-    last: String,
+    online: Option<(sherpa_onnx::OnlineRecognizer, sherpa_onnx::OnlineStream)>,
     offline: Option<sherpa_onnx::OfflineRecognizer>,
+    last: String,
     audio: Vec<f32>,
+    partial_at: usize,
 }
+
+/// New audio between offline partial re-decodes (1 s).
+const PARTIAL_EVERY: usize = SAMPLE_RATE as usize;
 
 /// Picks `<kind>*.onnx` in `dir`, preferring int8 exports.
 fn find_model(dir: &Path, kind: &str) -> Result<String> {
     let mut hits: Vec<_> = std::fs::read_dir(dir)
-        .with_context(|| {
-            format!("sherpa-onnx model_dir {} (download a streaming transducer, see docs/setup.md)", dir.display())
-        })?
+        .with_context(|| format!("sherpa-onnx model folder {} (download it, see docs/setup.md)", dir.display()))?
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| {
             let n = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
@@ -66,6 +69,22 @@ fn find_model(dir: &Path, kind: &str) -> Result<String> {
     hits.sort_by_key(|p| !p.to_string_lossy().contains("int8"));
     let p = hits.first().with_context(|| format!("no {kind}*.onnx in {}", dir.display()))?;
     Ok(p.to_string_lossy().into_owned())
+}
+
+fn online_recognizer(
+    dir: &Path,
+    num_threads: i32,
+) -> Result<(sherpa_onnx::OnlineRecognizer, sherpa_onnx::OnlineStream)> {
+    let mut c = sherpa_onnx::OnlineRecognizerConfig::default();
+    c.model_config.transducer.encoder = Some(find_model(dir, "encoder")?);
+    c.model_config.transducer.decoder = Some(find_model(dir, "decoder")?);
+    c.model_config.transducer.joiner = Some(find_model(dir, "joiner")?);
+    c.model_config.tokens = Some(dir.join("tokens.txt").to_string_lossy().into_owned());
+    c.model_config.num_threads = num_threads;
+    c.enable_endpoint = false; // Silero VAD owns utterance boundaries
+    let rec = sherpa_onnx::OnlineRecognizer::create(&c).context("creating sherpa-onnx streaming recognizer")?;
+    let stream = rec.create_stream();
+    Ok((rec, stream))
 }
 
 fn offline_recognizer(dir: &Path, num_threads: i32) -> Result<sherpa_onnx::OfflineRecognizer> {
@@ -81,32 +100,37 @@ fn offline_recognizer(dir: &Path, num_threads: i32) -> Result<sherpa_onnx::Offli
         .with_context(|| format!("creating offline recognizer from {}", dir.display()))
 }
 
+fn decode_offline(rec: &sherpa_onnx::OfflineRecognizer, audio: &[f32]) -> String {
+    let s = rec.create_stream();
+    s.accept_waveform(SAMPLE_RATE as i32, audio);
+    rec.decode(&s);
+    s.get_result().map(|r| r.text.trim().to_string()).unwrap_or_default()
+}
+
 impl SherpaStt {
     // shortcut: transducer models only; add CTC/paraformer layouts when a user needs them.
     pub fn new(cfg: &Stt) -> Result<Self> {
-        let dir = Path::new(&cfg.sherpa_onnx.model_dir);
-        let mut c = sherpa_onnx::OnlineRecognizerConfig::default();
-        c.model_config.transducer.encoder = Some(find_model(dir, "encoder")?);
-        c.model_config.transducer.decoder = Some(find_model(dir, "decoder")?);
-        c.model_config.transducer.joiner = Some(find_model(dir, "joiner")?);
-        c.model_config.tokens = Some(dir.join("tokens.txt").to_string_lossy().into_owned());
-        c.model_config.num_threads = cfg.sherpa_onnx.num_threads;
-        c.enable_endpoint = false; // Silero VAD owns utterance boundaries
-        let rec = sherpa_onnx::OnlineRecognizer::create(&c).context("creating sherpa-onnx recognizer")?;
-        let stream = rec.create_stream();
-        let offline = match cfg.sherpa_onnx.final_model_dir.as_str() {
+        let c = &cfg.sherpa_onnx;
+        let online = match c.model_dir.as_str() {
             "" => None,
-            dir => Some(offline_recognizer(Path::new(dir), cfg.sherpa_onnx.num_threads)?),
+            dir => Some(online_recognizer(Path::new(dir), c.num_threads)?),
         };
-        Ok(Self { rec, stream, last: String::new(), offline, audio: Vec::new() })
-    }
-
-    fn decode(&mut self) -> String {
-        while self.rec.is_ready(&self.stream) {
-            self.rec.decode(&self.stream);
+        let offline = match c.offline_model_dir.as_str() {
+            "" => None,
+            dir => Some(offline_recognizer(Path::new(dir), c.num_threads)?),
+        };
+        if online.is_none() && offline.is_none() {
+            bail!("set stt.sherpa_onnx.offline_model_dir and/or model_dir");
         }
-        self.rec.get_result(&self.stream).map(|r| r.text.trim().to_string()).unwrap_or_default()
+        Ok(Self { online, offline, last: String::new(), audio: Vec::new(), partial_at: 0 })
     }
+}
+
+fn decode_online(rec: &sherpa_onnx::OnlineRecognizer, stream: &sherpa_onnx::OnlineStream) -> String {
+    while rec.is_ready(stream) {
+        rec.decode(stream);
+    }
+    rec.get_result(stream).map(|r| r.text.trim().to_string()).unwrap_or_default()
 }
 
 impl SttProvider for SherpaStt {
@@ -118,8 +142,17 @@ impl SttProvider for SherpaStt {
         if self.offline.is_some() {
             self.audio.extend_from_slice(samples);
         }
-        self.stream.accept_waveform(SAMPLE_RATE as i32, samples);
-        let text = self.decode();
+        let text = if let Some((rec, stream)) = &self.online {
+            stream.accept_waveform(SAMPLE_RATE as i32, samples);
+            decode_online(rec, stream)
+        } else if let Some(off) = &self.offline
+            && self.audio.len() - self.partial_at >= PARTIAL_EVERY
+        {
+            self.partial_at = self.audio.len();
+            decode_offline(off, &self.audio)
+        } else {
+            return Ok(None);
+        };
         Ok((text != self.last).then(|| {
             self.last = text.clone();
             text
@@ -127,20 +160,22 @@ impl SttProvider for SherpaStt {
     }
 
     fn finish(&mut self) -> Result<Utterance> {
-        // Tail padding flushes the last frames out of the streaming encoder.
-        self.stream.accept_waveform(SAMPLE_RATE as i32, &vec![0.0; SAMPLE_RATE as usize * 3 / 10]);
-        self.stream.input_finished();
-        let mut text = self.decode();
-        self.stream = self.rec.create_stream();
-        self.last.clear();
+        let mut text = String::new();
+        if let Some((rec, stream)) = &mut self.online {
+            // Tail padding flushes the last frames out of the streaming encoder.
+            stream.accept_waveform(SAMPLE_RATE as i32, &vec![0.0; SAMPLE_RATE as usize * 3 / 10]);
+            stream.input_finished();
+            text = decode_online(rec, stream);
+            *stream = rec.create_stream();
+        }
         let audio = std::mem::take(&mut self.audio);
+        self.partial_at = 0;
+        self.last.clear();
         if let Some(off) = &self.offline {
-            let s = off.create_stream();
-            s.accept_waveform(SAMPLE_RATE as i32, &audio);
-            off.decode(&s);
-            // Keep the streaming text if the second pass comes back empty.
-            if let Some(r) = s.get_result().filter(|r| !r.text.trim().is_empty()) {
-                text = r.text.trim().to_string();
+            // Keep the streaming text if the offline pass comes back empty.
+            let full = decode_offline(off, &audio);
+            if !full.is_empty() {
+                text = full;
             }
         }
         Ok(Utterance::Text { text, language: None })
@@ -405,8 +440,11 @@ mod tests {
     #[test]
     fn sherpa_reports_missing_models_clearly() {
         let mut cfg = crate::config::Config::parse(crate::config::EXAMPLE).unwrap().stt;
-        cfg.sherpa_onnx.model_dir = "/nonexistent/model".into();
+        cfg.sherpa_onnx.offline_model_dir = "/nonexistent/model".into();
+        let err = format!("{:#}", create(&cfg).err().unwrap());
+        assert!(err.contains("/nonexistent/model") && err.contains("docs/setup.md"), "{err}");
+        cfg.sherpa_onnx.offline_model_dir.clear();
         let err = create(&cfg).err().unwrap().to_string();
-        assert!(err.contains("model_dir"), "{err}");
+        assert!(err.contains("offline_model_dir"), "{err}");
     }
 }

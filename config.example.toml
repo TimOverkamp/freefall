@@ -29,13 +29,14 @@ language = "auto"
 
 [stt.sherpa_onnx]
 # CPU streaming default (0 MB VRAM). Point to an extracted sherpa-onnx model directory.
-model_dir = "./models/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11"
+# Parakeet TDT v3 (offline, 25 European languages, punctuation) transcribes each utterance and
+# re-decodes it about once a second while you speak for the live preview.
+offline_model_dir = "./models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"
+# Optional streaming model for lower-latency live previews; Parakeet still writes the final text.
+# e.g. "./models/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11"
+model_dir = ""
 num_threads = 8
 chunk_ms = 560
-# Second pass: an offline transducer re-transcribes each finished sentence for the final text
-# (more accurate, adds punctuation). The streaming model above still drives live partials.
-# Leave empty to use the streaming result as the final transcript.
-final_model_dir = "./models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"
 
 [stt.openai_ws]
 # Optional streaming transcription endpoint (e.g. llama-server with Voxtral Realtime)
