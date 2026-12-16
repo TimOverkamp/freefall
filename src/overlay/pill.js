@@ -11,6 +11,7 @@ const gate = $('gate');
 const approve = /** @type {HTMLButtonElement} */ ($('approve'));
 const cancel = /** @type {HTMLButtonElement} */ ($('cancel'));
 const bar = $('bar');
+const hold = /** @type {HTMLButtonElement} */ ($('hold'));
 const tauriWindow = window.__TAURI__.window;
 const win = tauriWindow.getCurrentWindow();
 
@@ -46,6 +47,9 @@ function newTask() {
 function render() {
   pill.dataset.state = state;
   stateEl.textContent = stateLabel(state);
+  const holdLabel = state === 'paused' ? 'Resume' : 'Pause';
+  hold.setAttribute('aria-label', holdLabel);
+  hold.title = holdLabel;
 
   const gated = state === 'confirm' && pending !== null;
   gate.hidden = !gated;
@@ -129,8 +133,18 @@ async function answer(approved) {
     render();
   }
 }
+hold.addEventListener('click', async () => {
+  try {
+    await invoke(state === 'paused' ? 'resume' : 'pause');
+  } catch (err) {
+    error = errorText(err);
+    render();
+  }
+});
+
 bar.addEventListener('click', (ev) => {
-  if (ev.target === stateEl) return; // the label is the drag handle
+  // The label is the drag handle and the pause button has its own job.
+  if (ev.target === stateEl || hold.contains(/** @type {Node} */ (ev.target))) return;
   typing = true;
   render();
   cmd.focus();

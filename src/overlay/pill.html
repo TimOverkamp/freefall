@@ -12,6 +12,10 @@
       <div class="bar" id="bar" title="Click to type a command">
         <span class="dot"></span>
         <p id="text" aria-live="polite"></p>
+        <button id="hold" class="icon-btn" type="button" aria-label="Pause" title="Pause">
+          <svg class="i-pause" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 2.5v7M8.5 2.5v7" /></svg>
+          <svg class="i-play" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 2.2v7.6L9.8 6z" /></svg>
+        </button>
         <span id="state" role="status" data-tauri-drag-region title="Drag to move">Idle</span>
       </div>
       <form id="ask" class="row" hidden>
