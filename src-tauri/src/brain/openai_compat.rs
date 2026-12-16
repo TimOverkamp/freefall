@@ -34,7 +34,7 @@ impl OpenAiCompat {
             text.push_str(&ctx.history.iter().map(|h| format!("- {h}")).collect::<Vec<_>>().join("\n"));
         }
         if let Some(tree) = &ctx.uia {
-            text.push_str("\nForeground window UI elements, [x,y,w,h] in the same coordinates you answer in:\n");
+            text.push_str("\nForeground window UI elements as [x, y, width, height] (x first), in the same 0-1000 or pixel space you answer in:\n");
             text.push_str(tree);
         }
         if let Some(f) = &ctx.frame
@@ -192,15 +192,15 @@ const GEMMA_PROMPT: &str = r#"You are Freefall, a calm desktop companion that ca
 Reply with ONE JSON object and nothing else:
 {"heard": "the user's words, only when their request is attached as audio", "thought": "brief reasoning", "say": "one short sentence for the user", "actions": [ ... ]}
 Each action is one of:
-{"tool": "annotate", "shape": "ring" | "box" | "arrow" | "crosshair", "bounds": {"x": int, "y": int, "w": int, "h": int}, "label": "short label"}
-{"tool": "click", "x": int, "y": int, "button": "left" | "right" | "middle", "count": 1 | 2}
+{"tool": "annotate", "shape": "ring" | "box" | "arrow" | "crosshair", "box_2d": [ymin, xmin, ymax, xmax], "label": "short label"}
+{"tool": "click", "box_2d": [ymin, xmin, ymax, xmax], "button": "left" | "right" | "middle", "count": 1 | 2}   (clicks the box center)
 {"tool": "type_text", "text": "..."}
-{"tool": "scroll", "x": int, "y": int, "dx": int, "dy": int}   (wheel notches, dy > 0 scrolls down)
+{"tool": "scroll", "box_2d": [ymin, xmin, ymax, xmax], "dx": int, "dy": int}   (wheel notches, dy > 0 scrolls down)
 {"tool": "hotkey", "keys": ["ctrl", "s"]}
 {"tool": "wait", "ms": int}
 {"tool": "ask_confirm", "reason": "...", "pending_action": <action>}
 {"tool": "done", "summary": "..."}
-All coordinates are normalized 0-1000 relative to the screenshot width and height (0,0 = top-left).
+box_2d is the target element's bounding box as [ymin, xmin, ymax, xmax], normalized to 0-1000 (0,0 = top-left), the same format you use for object detection.
 Use annotate to point things out, and done when the task is complete or the user only asked a question."#;
 
 #[derive(Debug, Default, PartialEq)]
@@ -434,11 +434,38 @@ fn parse_ui_tars(raw: &str, img: (u32, u32)) -> Result<Parsed> {
     Ok(Parsed { thought, say, actions, ..Default::default() })
 }
 
+/// Gemma 4 grounds with `box_2d: [ymin, xmin, ymax, xmax]` (0-1000, y first): turn that into
+/// our `x`/`y` (box center) or annotate `bounds`. Plain `x`/`y` still pass through.
+fn gemma_action(mut v: Value) -> Value {
+    let nums = |k: &str| -> Option<Vec<i64>> {
+        let a = v.get(k)?.as_array()?;
+        a.iter().map(|n| n.as_f64().map(|f| f.round() as i64)).collect()
+    };
+    if let Some(b) = nums("box_2d").filter(|b| b.len() == 4) {
+        let (y1, x1, y2, x2) = (b[0].min(b[2]), b[1].min(b[3]), b[0].max(b[2]), b[1].max(b[3]));
+        if v["tool"] == "annotate" {
+            v["bounds"] = json!({ "x": x1, "y": y1, "w": x2 - x1, "h": y2 - y1 });
+        } else {
+            v["x"] = json!((x1 + x2) / 2);
+            v["y"] = json!((y1 + y2) / 2);
+        }
+    } else if let Some(p) = nums("point_2d").filter(|p| p.len() == 2) {
+        (v["x"], v["y"]) = (json!(p[1]), json!(p[0]));
+    }
+    if let Some(inner) = v.get_mut("pending_action") {
+        *inner = gemma_action(inner.take());
+    }
+    v
+}
+
 fn parse_gemma(raw: &str) -> Result<Parsed> {
     let (Some(a), Some(b)) = (raw.find('{'), raw.rfind('}')) else { bail!("no JSON object in reply") };
     let v: Value = serde_json::from_str(&raw[a..=b])?;
-    let actions = match v.get("actions") {
-        Some(list) => serde_json::from_value(list.clone()).context("invalid actions")?,
+    let actions = match v.get("actions").and_then(Value::as_array) {
+        Some(list) => {
+            let list: Vec<Value> = list.iter().cloned().map(gemma_action).collect();
+            serde_json::from_value(Value::Array(list)).context("invalid actions")?
+        }
         None => vec![],
     };
     let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
@@ -522,6 +549,22 @@ mod tests {
         assert_eq!(p.heard, "what time is it");
         assert_eq!(p.actions, vec![Action::Done { summary: "It is 3 pm.".into() }]);
         assert!(parse(Adapter::Gemma, r#"{"actions":[{"tool":"fly"}]}"#, IMG).is_err());
+    }
+
+    #[test]
+    fn gemma_native_box_2d() {
+        // Native box_2d is [ymin, xmin, ymax, xmax]: click the center, annotate the box.
+        let raw = r#"{"say":"","actions":[{"tool":"click","box_2d":[900,10,940,50]},{"tool":"annotate","shape":"box","box_2d":[100,200,300,600],"label":"x"},{"tool":"ask_confirm","reason":"r","pending_action":{"tool":"click","box_2d":[0,0,20,40]}}]}"#;
+        let p = parse(Adapter::Gemma, raw, IMG).unwrap();
+        assert_eq!(p.actions[0], click(30, 920, Button::Left, 1));
+        assert_eq!(
+            p.actions[1],
+            Action::Annotate { shape: Shape::Box, bounds: Rect { x: 200, y: 100, w: 400, h: 200 }, label: "x".into() }
+        );
+        assert_eq!(
+            p.actions[2],
+            Action::AskConfirm { reason: "r".into(), pending_action: Box::new(click(20, 10, Button::Left, 1)) }
+        );
     }
 
     #[test]
