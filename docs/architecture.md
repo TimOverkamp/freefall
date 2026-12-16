@@ -2,44 +2,46 @@
 
 Freefall separates real-time desktop work (capture, input hooks, overlay rendering, audio I/O) from model inference. The Rust + Tauri v2 shell owns everything that must never stall; speech and vision models run behind pluggable localhost interfaces so they can be swapped freely without recompiling the app.
 
-## Repository Layout (Target)
+## Repository Layout
 
 ```text
 freefall/
-├── Cargo.toml
-├── package.json
-├── config.example.toml
-├── assets/
-│   ├── banner.svg
-│   ├── logo-mark.svg
-│   └── logo-mark-mono.svg
+├── Cargo.toml                   # Workspace (single member: src-tauri)
+├── package.json                 # Bun scripts (verify / fix), Tauri CLI; no bundler, JSDoc types via bun check
+├── config.example.toml          # Also the built-in defaults when no config.toml exists
+├── assets/                      # Banner, logo mark, mono tray glyph
 ├── src-tauri/
-│   ├── tauri.conf.json          # Tray icon, Live overlay window, Dev inspector window
+│   ├── tauri.conf.json          # overlay, pill, and dev windows
 │   └── src/
-│       ├── main.rs              # App boot, tray menu, global hotkeys, Live ↔ Dev toggle
-│       ├── config.rs            # TOML loader + runtime profile switching
-│       ├── events.rs            # Typed event bus feeding both Live and Dev views
+│       ├── main.rs              # Binary entry point
+│       ├── lib.rs               # App boot, tray menu, global hotkeys, Live ↔ Dev toggle, commands, loop wiring
+│       ├── config.rs            # TOML loader + validation (runtime profile/STT switching lives in lib.rs)
+│       ├── events.rs            # Typed event bus feeding both Live and Dev views (`ff` webview event)
+│       ├── trace.rs             # Session trace recorder + JSONL export
+│       ├── tts.rs               # TtsProvider trait (Noop in MVP; Piper / Kokoro in v2)
 │       ├── capture/
-│       │   ├── dxgi.rs          # Desktop Duplication ring buffer + pixel-diff gate
-│       │   └── uia.rs           # Active window metadata + optional IUIAutomation tree
+│       │   ├── dxgi.rs          # Desktop Duplication ring buffer + pixel-diff gate + JPEG downscale
+│       │   └── uia.rs           # Foreground window IUIAutomation tree snapshot
 │       ├── audio/
-│       │   ├── mic.rs           # WASAPI capture + Silero VAD + barge-in signal
-│       │   └── stt.rs           # SttProvider trait: sherpa-onnx | openai_ws | direct_audio
+│       │   ├── mic.rs           # WASAPI capture + Silero VAD segmenter + barge-in signal
+│       │   └── stt.rs           # SttProvider trait: sherpa_onnx | openai_ws | direct_audio
 │       ├── brain/
-│       │   ├── mod.rs           # BrainProvider trait + step loop + action normalizer
-│       │   ├── openai_compat.rs # HTTP client for Ollama, llama-server, or compatible APIs
-│       │   └── acp.rs           # Reserved trait impl for Agent Client Protocol (v2)
-│       ├── control/
-│       │   ├── overlay.rs       # Win32 layered/click-through + WDA_EXCLUDEFROMCAPTURE
-│       │   ├── input.rs         # SendInput wrapper (mouse, wheel, keyboard, hotkeys)
-│       │   ├── tools.rs         # Shared ToolExecutor (future MCP server target)
-│       │   └── safety.rs        # WH_MOUSE_LL / WH_KEYBOARD_LL abort hook + confirm-gates
-│       └── tts.rs               # TtsProvider trait (Noop in MVP; Piper / Kokoro in v2)
-└── src/
+│       │   ├── mod.rs           # BrainProvider trait + step loop + coordinate normalizer + confirm slot
+│       │   ├── openai_compat.rs # Streaming /v1/chat/completions client + Fara / UI-TARS / Gemma adapters
+│       │   └── acp.rs           # Reserved Agent Client Protocol slot (v2, returns an error)
+│       └── control/
+│           ├── overlay.rs       # Win32 layered/click-through + WDA_EXCLUDEFROMCAPTURE
+│           ├── input.rs         # SendInput wrapper (mouse, wheel, keyboard, hotkeys)
+│           ├── tools.rs         # Action enum + shared ToolExecutor (future MCP server target)
+│           └── safety.rs        # WH_MOUSE_LL / WH_KEYBOARD_LL abort hook + confirm-gates
+└── src/                         # One web frontend for all windows (vanilla ES modules)
     ├── theme.css                # Dark sky and cloud tokens from docs/DESIGN.md
-    ├── overlay/                 # Live mode: transparent annotations canvas + Live Pill
-    └── dev/                     # Dev mode: Transcript, Frame, Trace, and Settings panes
+    ├── lib/                     # Tauri bridge + DOM-free helpers (unit-tested with bun test)
+    ├── overlay/                 # Live mode: annotation canvas (click-through) + Live Pill window
+    └── dev/                     # Dev mode: Transcript, Frame, Trace, and Controls panes
 ```
+
+Win32, DXGI, WASAPI, and UI Automation code sits behind `#[cfg(windows)]`; other platforms get small stubs that return clear errors, so the crate builds and its logic is tested on Linux too. The Live Pill is its own small window (excluded from capture but clickable) because the annotation overlay must stay fully click-through.
 
 ## Three Decoupled Loops
 
@@ -80,7 +82,7 @@ Overview frames are downscaled (default `1280 px` wide) while keeping a full-res
 
 One normalized loop consumes a `StepContext` (latest transcript or text, gated JPEG/PNG frame, optional UIA tree, recent step history) and yields streamed reasoning/text plus normalized `Action` items.
 
-- `openai_compat` *(MVP)* — Talks to any OpenAI-compatible `/v1/chat/completions` endpoint (Ollama, `llama-server`, vLLM, LM Studio, or local swap proxies), with thin prompt/parser adapters for `Fara1.5-9B`, `UI-TARS-1.5-7B`, and `Gemma 4 E4B`.
+- `openai_compat` *(MVP)* — Talks to any OpenAI-compatible `/v1/chat/completions` endpoint (Ollama, `llama-server`, vLLM, LM Studio, or local swap proxies), with thin prompt/parser adapters for `Fara1.5-9B`, `UI-TARS-1.5-7B`, and `Gemma 4 E4B`. Fara (`<tool_call>` JSON) and UI-TARS (`Thought:` / `Action:` calls) answer in pixels of the sent frame, which is downscaled to multiples of 28 px so Qwen-VL resizing keeps those pixels exact; Gemma answers in a JSON action schema with 0–1000 normalized coordinates. Both map back to desktop pixels before any confirm-gate or input.
 - `acp` *(planned v2)* — Speaks **Agent Client Protocol** (JSON-RPC 2.0 over `stdio`).
 
 ### `TtsProvider`
@@ -102,6 +104,6 @@ Because general coding agents are not dedicated GUI coordinate grounders, exposi
 ## Safety Model
 
 - **Overlay isolation:** `WDA_EXCLUDEFROMCAPTURE` hides Freefall's own highlights and pill from DXGI capture so the model always sees the clean desktop.
-- **Physical override:** Low-level Windows hooks ignore synthetic `SendInput` events and immediately pause the active loop on deliberate physical mouse movement (`> physical_mouse_abort_px`) or double-`Esc`.
+- **Physical override:** Low-level Windows hooks ignore synthetic `SendInput` events and immediately pause the active loop on double-`Esc`, and optionally on physical mouse movement (`physical_mouse_abort_px > 0`, off by default).
 - **Dry-run & Guide-only:** Dev mode can disable `SendInput` entirely while still drawing intended click targets so grounding can be verified safely.
 - **Risky action gates:** Destructive or irreversible actions pause execution until explicitly confirmed in the Live Pill.

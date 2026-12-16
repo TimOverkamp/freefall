@@ -1,0 +1,119 @@
+html,
+body {
+  background: transparent;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+#marks,
+#labels {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.mark {
+  opacity: 0;
+  transition: opacity var(--fade) ease-out;
+}
+.mark.in {
+  opacity: 1;
+}
+
+#marks * {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.stroke {
+  stroke: var(--ring-stroke);
+  stroke-width: 1.8;
+}
+.frame {
+  stroke: var(--ring-frame);
+  stroke-width: 1;
+  stroke-dasharray: 4 5;
+}
+.dryrun {
+  stroke: var(--ring-stroke);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 4;
+}
+#marks .pip {
+  fill: var(--horizon);
+  stroke: none;
+}
+.attention .stroke,
+.attention .dryrun {
+  stroke: var(--sunbreak);
+}
+.attention .frame {
+  stroke: rgba(242, 196, 120, 0.36);
+}
+#marks .attention .pip {
+  fill: var(--sunbreak);
+}
+
+.label {
+  position: absolute;
+  max-width: 280px;
+  padding: 3px 9px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-control);
+  background: rgba(28, 42, 64, 0.92);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.label.attention {
+  color: var(--sunbreak);
+}
+
+/* Reply bubble above the Live Pill. The overlay is click-through, so it is read-only.
+   A transparent window cannot blur the desktop, so the glass here is a dense Cloud Deck tint. */
+.bubble {
+  position: fixed;
+  max-width: 380px;
+  padding: 10px 14px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-panel);
+  background: rgba(18, 28, 46, 0.92);
+  box-shadow: 0 8px 24px rgba(11, 18, 32, 0.35);
+  opacity: 0;
+  transform: translateY(4px);
+  transition:
+    opacity var(--fade) ease-out,
+    transform var(--fade) ease-out;
+  pointer-events: none;
+}
+.bubble.in {
+  opacity: 1;
+  transform: none;
+}
+/* Tail pointing down at the pill. */
+.bubble::after {
+  content: '';
+  position: absolute;
+  left: var(--tail-x, 50%);
+  bottom: -6px;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  border-right: 1px solid var(--hairline-strong);
+  border-bottom: 1px solid var(--hairline-strong);
+  background: rgb(18, 28, 46);
+  transform: rotate(45deg);
+}
+#bubble-text {
+  margin: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 8;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}

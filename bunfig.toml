@@ -1,0 +1,4 @@
+[fmt]
+# Matches the existing frontend style and rustfmt's 120-column width.
+printWidth = 120
+singleQuote = true

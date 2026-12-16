@@ -1,0 +1,3 @@
+# Docs and TOML stay hand-formatted (aligned config comments, readable tables); Rust uses rustfmt.
+*.md
+*.toml

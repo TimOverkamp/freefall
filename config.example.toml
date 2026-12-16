@@ -5,24 +5,37 @@ default_mode = "dev"              # "prod" (minimal overlay) or "dev" (full insp
 toggle_mode_hotkey = "Ctrl+Shift+D"
 listen_hotkey = "Ctrl+Space"
 pause_hotkey = "Escape+Escape"
-physical_mouse_abort_px = 32      # Moving your mouse pauses active control immediately
+physical_mouse_abort_px = 0       # > 0: moving the mouse that many px pauses active control (0 = off)
 
 [capture]
 monitor = "primary"
 ring_buffer_fps = 30
 diff_threshold = 0.03             # Send a frame only when meaningful pixels change
-max_width = 1280                  # Downscale overview frames sent to the vision model
+max_width = 1920                  # Downscale frames sent to the vision model (small text needs ~1920 on 1440p+ screens)
 settle_delay_ms = 220             # Wait after an action before verifying the screen
 use_uia_tree = true               # Include foreground Windows UI Automation bounds
+zoom_refine = true                # Second look at a sharp crop around each click (one extra model call)
+
+[audio]
+# Silero VAD model (download silero_vad.onnx from the sherpa-onnx releases page).
+vad_model = "./models/silero_vad.onnx"
+vad_threshold = 0.5
+min_silence_ms = 800              # Silence that ends an utterance (shorter splits sentences at pauses)
 
 [stt]
-# Options: "sherpa_onnx" | "openai_ws" | "direct_audio"
+# Options: "sherpa_onnx" | "openai_ws" | "direct_audio" (sends the raw utterance to the
+# active brain profile; use with a native-audio model such as gemma4_e4b)
 provider = "sherpa_onnx"
 language = "auto"
 
 [stt.sherpa_onnx]
 # CPU streaming default (0 MB VRAM). Point to an extracted sherpa-onnx model directory.
-model_dir = "./models/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8"
+# Parakeet TDT v3 (offline, 25 European languages, punctuation) transcribes each utterance and
+# re-decodes it about once a second while you speak for the live preview.
+offline_model_dir = "./models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"
+# Optional streaming model for lower-latency live previews; Parakeet still writes the final text.
+# e.g. "./models/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11"
+model_dir = ""
 num_threads = 8
 chunk_ms = 560
 
@@ -35,24 +48,28 @@ model = "voxtral-mini-4b-realtime"
 # Options: "openai_compat" | "acp" (planned)
 provider = "openai_compat"
 active_profile = "fara"
+max_steps = 20                    # Hard stop for one multi-step task
 
 [brain.profiles.fara]
 endpoint = "http://127.0.0.1:11434/v1"
 model = "fara1.5:9b"
 api_key = "local"
 role = "cua"                      # Vision-to-coordinate desktop control
+adapter = "fara"                  # Prompt/parser: "fara" | "ui_tars" | "gemma"
 
 [brain.profiles.ui_tars]
 endpoint = "http://127.0.0.1:8080/v1"
 model = "ui-tars-1.5-7b"
 api_key = "local"
 role = "cua"
+adapter = "ui_tars"
 
 [brain.profiles.gemma4_e4b]
 endpoint = "http://127.0.0.1:11434/v1"
 model = "gemma4:e4b"
 api_key = "local"
 role = "multimodal_audio"         # Optional native audio + vision path
+adapter = "gemma"
 
 # Future Agent Client Protocol (ACP) slot — not yet implemented in MVP.
 # [brain.acp]
