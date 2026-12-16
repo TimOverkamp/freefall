@@ -160,6 +160,8 @@ impl App {
     /// Replaces any running task with a new one for `instruction` (or a raw audio utterance).
     fn start_task(self: &Arc<Self>, instruction: String, audio_wav: Option<Vec<u8>>, stages: Vec<(String, u64)>) {
         self.cancel_task();
+        // Voice commands often arrive while the Dev window has focus; act on the app instead.
+        control::overlay::restore_focus();
         self.abort.store(false, Ordering::SeqCst); // a fresh command is consent to act again
         let generation = self.task_gen.fetch_add(1, Ordering::SeqCst) + 1;
         let me = self.clone();

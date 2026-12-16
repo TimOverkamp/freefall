@@ -202,6 +202,6 @@ mod tests {
     #[test]
     fn missing_file_falls_back_to_example() {
         let c = Config::load(Path::new("/definitely/not/here/config.toml")).unwrap();
-        assert_eq!(c.capture.max_width, 1440);
+        assert_eq!(c.capture.max_width, 1920);
     }
 }

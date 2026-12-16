@@ -21,6 +21,12 @@ pub fn track_foreground() {
     win::track_foreground();
 }
 
+/// The window of the app the agent works on (never Freefall's own), for UI Automation.
+#[cfg(windows)]
+pub fn target_window() -> Option<windows::Win32::Foundation::HWND> {
+    win::target_window()
+}
+
 /// Hands keyboard focus back to the app the user was in before clicking the pill or Dev window,
 /// so the agent's keystrokes land there instead of in Freefall's own input box.
 pub fn restore_focus() {
@@ -102,11 +108,16 @@ mod win {
         });
     }
 
-    /// The tracked window if it still qualifies, else the highest non-topmost app window in z-order.
-    pub fn restore_focus() {
-        let last = HWND(LAST_FOREGROUND.load(Ordering::Relaxed) as *mut _);
-        // SAFETY: handles are checked by is_app_window; SetForegroundWindow is allowed while we are foreground.
+    /// The app the agent works on: the foreground window unless it is Freefall's own, else the
+    /// tracked last app window, else the highest non-topmost app window in z-order.
+    pub fn target_window() -> Option<HWND> {
+        // SAFETY: plain queries; every handle is checked by is_app_window before use.
         unsafe {
+            let fg = GetForegroundWindow();
+            if is_app_window(fg) {
+                return Some(fg);
+            }
+            let last = HWND(LAST_FOREGROUND.load(Ordering::Relaxed) as *mut _);
             let mut target = is_app_window(last).then_some(last);
             let mut next = GetTopWindow(None).ok();
             while target.is_none()
@@ -118,9 +129,15 @@ mod win {
                 }
                 next = GetWindow(h, GW_HWNDNEXT).ok();
             }
-            if let Some(h) = target {
-                let _ = SetForegroundWindow(h);
-            }
+            target
+        }
+    }
+
+    pub fn restore_focus() {
+        let fg = unsafe { GetForegroundWindow() };
+        if let Some(h) = target_window().filter(|&h| h != fg) {
+            // SAFETY: h passed is_app_window; SetForegroundWindow is allowed while we are foreground.
+            let _ = unsafe { SetForegroundWindow(h) };
         }
     }
 

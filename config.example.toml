@@ -11,7 +11,7 @@ physical_mouse_abort_px = 0       # > 0: moving the mouse that many px pauses ac
 monitor = "primary"
 ring_buffer_fps = 30
 diff_threshold = 0.03             # Send a frame only when meaningful pixels change
-max_width = 1440                  # Downscale frames sent to the vision model (Fara is trained at 1440x900)
+max_width = 1920                  # Downscale frames sent to the vision model (small text needs ~1920 on 1440p+ screens)
 settle_delay_ms = 220             # Wait after an action before verifying the screen
 use_uia_tree = true               # Include foreground Windows UI Automation bounds
 

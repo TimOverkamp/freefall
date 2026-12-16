@@ -84,7 +84,6 @@ mod win {
     use windows::Win32::UI::Accessibility::{
         CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTreeWalker,
     };
-    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
     const MAX_DEPTH: usize = 6;
     const MAX_NODES: usize = 300;
@@ -143,7 +142,9 @@ mod win {
         }
         let uia: IUIAutomation = unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }
             .context("creating CUIAutomation")?;
-        let root = unsafe { uia.ElementFromHandle(GetForegroundWindow()) }.context("no foreground window")?;
+        // The target app, not Freefall's own Dev window or pill when one of those has focus.
+        let hwnd = crate::control::overlay::target_window().context("no app window to inspect")?;
+        let root = unsafe { uia.ElementFromHandle(hwnd) }.context("UI Automation root")?;
         let walker = unsafe { uia.ControlViewWalker() }.context("ControlViewWalker")?;
         let mut out = Vec::new();
         walk(&walker, &root, 0, &mut out);
