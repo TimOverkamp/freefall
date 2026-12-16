@@ -10,8 +10,13 @@ const cmd = /** @type {HTMLInputElement} */ ($('cmd'));
 const gate = $('gate');
 const approve = /** @type {HTMLButtonElement} */ ($('approve'));
 const cancel = /** @type {HTMLButtonElement} */ ($('cancel'));
+const bar = $('bar');
+const tauriWindow = window.__TAURI__.window;
+const win = tauriWindow.getCurrentWindow();
 
-const MAX_CHARS = 120; // ~2 lines at 13px in the pill
+const MAX_CHARS = 64; // one line at 13px in the bar; CSS ellipsis covers the rest
+const BAR_H = 48; // collapsed window height (tauri.conf.json)
+const OPEN_H = 90; // bar + input or Confirm row
 
 let state = /** @type {AgentState} */ ('idle');
 let agentText = '';
@@ -20,6 +25,18 @@ let heardFinal = false;
 let error = '';
 /** @type {{reason: string, action: Action} | null} */
 let pending = null;
+let typing = false; // the user opened the input by clicking the bar
+let open = false; // current window height state
+
+/** Grows or shrinks the window upward, keeping its bottom edge (the bar) in place. */
+async function setOpen(/** @type {boolean} */ want) {
+  if (want === open) return;
+  open = want;
+  const [pos, size, scale] = await Promise.all([win.outerPosition(), win.outerSize(), win.scaleFactor()]);
+  const h = Math.round((want ? OPEN_H : BAR_H) * scale);
+  await win.setPosition(new tauriWindow.PhysicalPosition(pos.x, pos.y + size.height - h));
+  await win.setSize(new tauriWindow.PhysicalSize(size.width, h));
+}
 
 function newTask() {
   agentText = '';
@@ -32,7 +49,8 @@ function render() {
 
   const gated = state === 'confirm' && pending !== null;
   gate.hidden = !gated;
-  ask.hidden = gated;
+  ask.hidden = gated || !typing;
+  setOpen(gated || typing);
 
   let text = '';
   let tone = '';
@@ -48,7 +66,7 @@ function render() {
   } else if (heard) {
     [text, tone] = [heard, 'muted'];
   } else if (state === 'idle') {
-    [text, tone] = ['Speak or type a command.', 'muted'];
+    [text, tone] = ['Speak, or click here to type', 'muted'];
   }
   textEl.textContent = tail(text, MAX_CHARS);
   textEl.className = tone;
@@ -90,6 +108,7 @@ ask.addEventListener('submit', async (ev) => {
   heard = text;
   heardFinal = true;
   cmd.value = '';
+  typing = false;
   render();
   try {
     await invoke('submit_text', { text });
@@ -110,6 +129,24 @@ async function answer(approved) {
     render();
   }
 }
+bar.addEventListener('click', (ev) => {
+  if (ev.target === stateEl) return; // the label is the drag handle
+  typing = true;
+  render();
+  cmd.focus();
+});
+cmd.addEventListener('keydown', (ev) => {
+  if (ev.key !== 'Escape') return;
+  typing = false;
+  render();
+});
+// Clicking back into another app closes the input again.
+window.addEventListener('blur', () => {
+  if (!typing || cmd.value) return;
+  typing = false;
+  render();
+});
+
 approve.addEventListener('click', () => answer(true));
 cancel.addEventListener('click', () => answer(false));
 

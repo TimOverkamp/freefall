@@ -52,13 +52,20 @@ type FFEvent =
 
 interface TauriWindow {
   outerPosition(): Promise<{ x: number; y: number }>;
+  outerSize(): Promise<{ width: number; height: number }>;
   scaleFactor(): Promise<number>;
+  setPosition(p: object): Promise<void>;
+  setSize(s: object): Promise<void>;
 }
 
 interface Window {
   __TAURI__: {
     core: { invoke<T = unknown>(cmd: string, args?: Record<string, unknown>): Promise<T> };
     event: { listen<T>(name: string, cb: (e: { payload: T }) => void): Promise<() => void> };
-    window: { getCurrentWindow(): TauriWindow };
+    window: {
+      getCurrentWindow(): TauriWindow;
+      PhysicalPosition: new (x: number, y: number) => object;
+      PhysicalSize: new (width: number, height: number) => object;
+    };
   };
 }

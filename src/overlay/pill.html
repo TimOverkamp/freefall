@@ -9,12 +9,12 @@
   </head>
   <body>
     <main class="pill" id="pill" data-state="idle">
-      <header data-tauri-drag-region>
+      <div class="bar" id="bar" title="Click to type a command">
         <span class="dot"></span>
-        <span id="state" role="status">Idle</span>
-      </header>
-      <div class="text" aria-live="polite"><p id="text"></p></div>
-      <form id="ask" class="row">
+        <p id="text" aria-live="polite"></p>
+        <span id="state" role="status" data-tauri-drag-region title="Drag to move">Idle</span>
+      </div>
+      <form id="ask" class="row" hidden>
         <label class="visually-hidden" for="cmd">Command</label>
         <input
           id="cmd"
