@@ -44,7 +44,10 @@ impl OpenAiCompat {
         }
         let mut content = vec![json!({ "type": "text", "text": text })];
         if let Some(f) = &ctx.frame {
-            content.push(json!({ "type": "image_url", "image_url": { "url": format!("data:image/jpeg;base64,{}", b64(&f.jpeg)) } }));
+            let image = json!({ "type": "image_url", "image_url": { "url": format!("data:image/jpeg;base64,{}", b64(&f.jpeg)) } });
+            // Fara was trained with the screenshot before the task text.
+            let at = if self.profile.adapter == Adapter::Fara { 0 } else { content.len() };
+            content.insert(at, image);
         }
         if let Some(wav) = &ctx.audio_wav {
             content.push(json!({ "type": "input_audio", "input_audio": { "data": b64(wav), "format": "wav" } }));
@@ -141,12 +144,9 @@ fn system_prompt(adapter: Adapter) -> &'static str {
     }
 }
 
-const FARA_PROMPT: &str = r#"You are a computer-use agent operating a Windows desktop for the user. Look at the screenshot, think briefly, then call exactly one tool:
-<tool_call>
-{"name": "computer_use", "arguments": {"action": "<action>", ...}}
-</tool_call>
-Actions: left_click / right_click / double_click {"coordinate": [x, y]}; type {"text": "...", "coordinate": [x, y] (optional), "press_enter": bool}; key {"keys": ["ctrl", "c"]}; scroll {"pixels": int (positive = up), "coordinate": [x, y]}; wait {"time": seconds}; terminate {"status": "success" | "failure"}.
-The screen's resolution is 1000x1000: coordinates are 0-1000 relative to the screenshot width and height. Call terminate when the task is complete."#;
+/// Microsoft's Fara1.5 system prompt (identity, critical points, `computer_use` schema) for a
+/// 1000x1000 display, generated from microsoft/fara `src/fara/agents/fara/_prompts.py`.
+const FARA_PROMPT: &str = include_str!("fara_system.txt");
 
 const UI_TARS_PROMPT: &str = r#"You are a GUI agent. You are given a task and your action history, with screenshots. You need to perform the next action to complete the task.
 
@@ -225,6 +225,7 @@ fn parse_fara(raw: &str, img: (u32, u32)) -> Result<Parsed> {
         None => ("", raw), // bare JSON
     };
     let mut actions = Vec::new();
+    let mut say = thought.lines().last().unwrap_or("").to_string();
     for block in calls.split("<tool_call>").map(|b| b.split("</tool_call>").next().unwrap_or("").trim()) {
         let Some(json) = block.find('{').map(|i| &block[i..=block.rfind('}').unwrap_or(block.len() - 1)]) else {
             continue;
@@ -254,6 +255,10 @@ fn parse_fara(raw: &str, img: (u32, u32)) -> Result<Parsed> {
                 let (x, y) = need_pt()?;
                 actions.push(click(x, y, Button::Left, 2));
             }
+            "triple_click" => {
+                let (x, y) = need_pt()?;
+                actions.push(click(x, y, Button::Left, 3));
+            }
             "mouse_move" => {
                 let (x, y) = need_pt()?;
                 let bounds = Rect { x: x - 12, y: y - 12, w: 24, h: 24 };
@@ -276,12 +281,13 @@ fn parse_fara(raw: &str, img: (u32, u32)) -> Result<Parsed> {
                 };
                 actions.push(hotkey(&keys));
             }
-            "scroll" => {
+            "scroll" | "hscroll" => {
                 let (x, y) = pt().unwrap_or(center(img));
                 let px = a["pixels"].as_f64().unwrap_or(0.0);
                 let notches = ((px / 120.0).round() as i32).clamp(-SCROLL_NOTCHES * 4, SCROLL_NOTCHES * 4);
-                let dy = if notches == 0 { -px.signum() as i32 } else { -notches };
-                actions.push(Action::Scroll { x, y, dx: 0, dy });
+                let n = if notches == 0 { -px.signum() as i32 } else { -notches };
+                let (dx, dy) = if act == "hscroll" { (n, 0) } else { (0, n) };
+                actions.push(Action::Scroll { x, y, dx, dy });
             }
             "visit_url" | "web_search" => {
                 let target = a["url"].as_str().or(a["query"].as_str()).unwrap_or_default();
@@ -293,7 +299,17 @@ fn parse_fara(raw: &str, img: (u32, u32)) -> Result<Parsed> {
             }
             "history_back" => actions.push(hotkey(&["alt", "left"])),
             "wait" => actions.push(Action::Wait { ms: (a["time"].as_f64().unwrap_or(1.0) * 1000.0) as u64 }),
-            "terminate" => actions.push(Action::Done { summary: a["status"].as_str().unwrap_or("done").to_string() }),
+            "terminate" => {
+                let answer = a["answer"].as_str().or(a["status"].as_str()).unwrap_or("done").to_string();
+                say = answer.clone();
+                actions.push(Action::Done { summary: answer });
+            }
+            // Questions back to the user end the step; the user answers with a new command.
+            "ask_user_question" | "read_page_answer_question" => {
+                say = a["question"].as_str().unwrap_or_default().to_string();
+                actions.push(Action::Done { summary: say.clone() });
+            }
+            "left_click_drag" => bail!("drag actions are not supported yet"),
             "pause_and_memorize_fact" => {}
             other => bail!("unsupported Fara action `{other}`"),
         }
@@ -301,7 +317,7 @@ fn parse_fara(raw: &str, img: (u32, u32)) -> Result<Parsed> {
     if actions.is_empty() {
         bail!("no tool_call found");
     }
-    Ok(Parsed { thought: thought.to_string(), say: thought.lines().last().unwrap_or("").to_string(), actions })
+    Ok(Parsed { thought: thought.to_string(), say, actions })
 }
 
 /// Reads UI-TARS `name(key='value', ...)` calls; values may use \' \" \n escapes.
@@ -483,6 +499,19 @@ mod tests {
         let p = parse(Adapter::Gemma, r#"{"thought":"","say":"It is 3 pm.","actions":[]}"#, IMG).unwrap();
         assert_eq!(p.actions, vec![Action::Done { summary: "It is 3 pm.".into() }]);
         assert!(parse(Adapter::Gemma, r#"{"actions":[{"tool":"fly"}]}"#, IMG).is_err());
+    }
+
+    #[test]
+    fn fara_1_5_actions() {
+        let call = |args: &str| format!("<tool_call>{{\"name\":\"computer_use\",\"arguments\":{args}}}</tool_call>");
+        let p = parse(Adapter::Fara, &call(r#"{"action":"triple_click","coordinate":[10,20]}"#), IMG).unwrap();
+        assert_eq!(p.actions, vec![click(10, 20, Button::Left, 3)]);
+        let p = parse(Adapter::Fara, &call(r#"{"action":"hscroll","pixels":-240,"coordinate":[5,5]}"#), IMG).unwrap();
+        assert_eq!(p.actions, vec![Action::Scroll { x: 5, y: 5, dx: 2, dy: 0 }]);
+        let p = parse(Adapter::Fara, &call(r#"{"action":"terminate","answer":"It is 21 C."}"#), IMG).unwrap();
+        assert_eq!((p.say.as_str(), p.actions), ("It is 21 C.", vec![Action::Done { summary: "It is 21 C.".into() }]));
+        let p = parse(Adapter::Fara, &call(r#"{"action":"ask_user_question","question":"Which file?"}"#), IMG).unwrap();
+        assert_eq!(p.say, "Which file?");
     }
 
     #[test]
