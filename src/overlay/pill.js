@@ -12,6 +12,7 @@ const approve = /** @type {HTMLButtonElement} */ ($('approve'));
 const cancel = /** @type {HTMLButtonElement} */ ($('cancel'));
 const bar = $('bar');
 const hold = /** @type {HTMLButtonElement} */ ($('hold'));
+const mic = /** @type {HTMLButtonElement} */ ($('mic'));
 const tauriWindow = window.__TAURI__.window;
 const win = tauriWindow.getCurrentWindow();
 
@@ -26,6 +27,7 @@ let heardFinal = false;
 let error = '';
 /** @type {{reason: string, action: Action} | null} */
 let pending = null;
+let listening = false; // mic on (Settings.listening)
 let typing = false; // the user opened the input by clicking the bar
 let open = false; // current window height state
 
@@ -50,6 +52,10 @@ function render() {
   const holdLabel = state === 'paused' ? 'Resume' : 'Pause';
   hold.setAttribute('aria-label', holdLabel);
   hold.title = holdLabel;
+  pill.dataset.listening = String(listening);
+  const micLabel = listening ? 'Mute' : 'Unmute';
+  mic.setAttribute('aria-label', micLabel);
+  mic.title = micLabel;
 
   const gated = state === 'confirm' && pending !== null;
   gate.hidden = !gated;
@@ -98,9 +104,19 @@ onEvent((e) => {
     case 'error':
       error = e.message;
       break;
+    case 'settings':
+      listening = e.listening;
+      break;
     default:
       return;
   }
+  invoke('get_settings')
+    .then((s) => {
+      listening = /** @type {Settings} */ (s).listening;
+      render();
+    })
+    .catch(() => {});
+
   render();
 });
 
@@ -113,11 +129,25 @@ ask.addEventListener('submit', async (ev) => {
   heardFinal = true;
   cmd.value = '';
   typing = false;
+  invoke('get_settings')
+    .then((s) => {
+      listening = /** @type {Settings} */ (s).listening;
+      render();
+    })
+    .catch(() => {});
+
   render();
   try {
     await invoke('submit_text', { text });
   } catch (err) {
     error = errorText(err);
+    invoke('get_settings')
+      .then((s) => {
+        listening = /** @type {Settings} */ (s).listening;
+        render();
+      })
+      .catch(() => {});
+
     render();
   }
 });
@@ -130,38 +160,97 @@ async function answer(approved) {
   } catch (err) {
     error = errorText(err);
     approve.disabled = cancel.disabled = false;
+    invoke('get_settings')
+      .then((s) => {
+        listening = /** @type {Settings} */ (s).listening;
+        render();
+      })
+      .catch(() => {});
+
     render();
   }
 }
+mic.addEventListener('click', async () => {
+  try {
+    await invoke('toggle_listening');
+  } catch (err) {
+    error = errorText(err);
+    invoke('get_settings')
+      .then((s) => {
+        listening = /** @type {Settings} */ (s).listening;
+        render();
+      })
+      .catch(() => {});
+
+    render();
+  }
+});
+
 hold.addEventListener('click', async () => {
   try {
     await invoke(state === 'paused' ? 'resume' : 'pause');
   } catch (err) {
     error = errorText(err);
+    invoke('get_settings')
+      .then((s) => {
+        listening = /** @type {Settings} */ (s).listening;
+        render();
+      })
+      .catch(() => {});
+
     render();
   }
 });
 
 bar.addEventListener('click', (ev) => {
   // The label is the drag handle and the pause button has its own job.
-  if (ev.target === stateEl || hold.contains(/** @type {Node} */ (ev.target))) return;
+  const target = /** @type {Element} */ (ev.target);
+  if (target === stateEl || target.closest('.icon-btn')) return;
   typing = true;
+  invoke('get_settings')
+    .then((s) => {
+      listening = /** @type {Settings} */ (s).listening;
+      render();
+    })
+    .catch(() => {});
+
   render();
   cmd.focus();
 });
 cmd.addEventListener('keydown', (ev) => {
   if (ev.key !== 'Escape') return;
   typing = false;
+  invoke('get_settings')
+    .then((s) => {
+      listening = /** @type {Settings} */ (s).listening;
+      render();
+    })
+    .catch(() => {});
+
   render();
 });
 // Clicking back into another app closes the input again.
 window.addEventListener('blur', () => {
   if (!typing || cmd.value) return;
   typing = false;
+  invoke('get_settings')
+    .then((s) => {
+      listening = /** @type {Settings} */ (s).listening;
+      render();
+    })
+    .catch(() => {});
+
   render();
 });
 
 approve.addEventListener('click', () => answer(true));
 cancel.addEventListener('click', () => answer(false));
+
+invoke('get_settings')
+  .then((s) => {
+    listening = /** @type {Settings} */ (s).listening;
+    render();
+  })
+  .catch(() => {});
 
 render();

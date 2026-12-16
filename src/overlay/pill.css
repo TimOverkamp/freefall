@@ -122,14 +122,26 @@ body {
   fill: currentColor;
 }
 .icon-btn .i-play,
-[data-state='paused'] .icon-btn .i-pause {
+[data-state='paused'] .icon-btn .i-pause,
+[data-listening='true'] .icon-btn .i-muted {
   display: none;
 }
 [data-state='paused'] .icon-btn .i-play {
   display: block;
 }
-[data-state='paused'] .icon-btn {
+[data-state='paused'] #hold {
   color: var(--sunbreak);
+}
+/* Mic: struck through while muted; Horizon while the mic is live. */
+.icon-btn .i-mic,
+[data-listening='false'] .icon-btn .i-muted {
+  display: none;
+}
+[data-listening='true'] .icon-btn .i-mic {
+  display: block;
+}
+[data-listening='true'] #mic {
+  color: var(--horizon);
 }
 
 .row {
